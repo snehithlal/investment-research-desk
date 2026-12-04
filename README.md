@@ -22,7 +22,7 @@ bash stop.sh       # stop, whenever you like
 | 0 `dashboard` | the web app |
 | 1 `updates` | the job that downloads the fund list, returns, NAVs, index and stock files by itself, with a log |
 
-`Ctrl+b` then `0` or `1` switches window; `Ctrl+b` then `d` leaves both running. Run `bash start.sh` again to come back. After a restart of the Mac, run it again.
+Inside this session the tmux prefix is the backtick key instead of `Ctrl+b`, and the mouse works: click a window name at the bottom to switch, scroll to read older lines. The backtick then `0` or `1` also switches; the backtick then `d` leaves both running; press it twice to type one. Run `bash start.sh` again to come back, and after a restart of the Mac. Your other tmux sessions keep their own prefix.
 
 Needs tmux (`brew install tmux`) and Python 3.9 or newer. The first download can take an hour or more. Your own Groww holdings are not fetched automatically; use the Import screen.
 

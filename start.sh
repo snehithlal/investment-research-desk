@@ -14,10 +14,19 @@ PORT="$(.venv/bin/python -c 'from research_desk import config; config.load_env()
 URL="http://127.0.0.1:$PORT"
 up() { curl -fs --noproxy '*' -m 3 "$URL/" 2>/dev/null | grep "Investment Research Desk" >/dev/null; }
 
+# Keys for this session: ` instead of Ctrl+b, and the mouse switched on (click a window name to open it).
+keys() {
+  tmux set-option -q -t "$SESSION" prefix '`'
+  tmux set-option -q -t "$SESSION" mouse on
+  tmux bind-key '`' send-prefix        # press ` twice to type one
+  tmux set-option -q -t "$SESSION" status-right-length 70
+  tmux set-option -q -t "$SESSION" status-right ' click a window name | ` d: leave running '
+}
+
 show() {
   if [ "$(uname)" = "Darwin" ]; then open "$URL"; fi
   echo "Dashboard: $URL"
-  echo "Inside tmux:  Ctrl+b then 0 = dashboard window,  1 = update job,  d = leave it running"
+  echo "Inside tmux:  click a window name at the bottom, or press \` then 0 = dashboard,  1 = update job,  d = leave it running"
   echo "Stop both:    bash stop.sh"
   if [ -t 0 ] && [ -t 1 ]; then
     sleep 2
@@ -27,6 +36,7 @@ show() {
 
 if tmux has-session -t "=$SESSION" 2>/dev/null; then
   echo "Already running."
+  keys
   show
   exit 0
 fi
@@ -45,8 +55,7 @@ fi
 .venv/bin/python -c 'from research_desk import config, db; config.load_env(); db.migrate()'
 tmux new-session -d -s "$SESSION" -n dashboard -c "$ROOT" "bash scripts/window.sh serve --no-browser --no-sync"
 tmux new-window -d -t "$SESSION:" -n updates -c "$ROOT" "bash scripts/window.sh worker"
-tmux set-option -q -t "$SESSION" status-right-length 70
-tmux set-option -q -t "$SESSION" status-right " Ctrl+b d: leave running | bash stop.sh: stop "
+keys
 
 for _ in $(seq 1 30); do up && break; sleep 1; done
 if ! up; then

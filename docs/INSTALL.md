@@ -19,6 +19,8 @@ bash stop.sh
 
 `start.sh` runs setup on first use, switches off the `auto.sh` login item if it is on, and creates the tmux session `research-desk` with the windows `dashboard` and `updates`. `Ctrl+C` in the `updates` window stops only the update job; to get it back, run `bash stop.sh` and `bash start.sh`. Stopping during a download is safe; it carries on next time.
 
+Keys in this session (set in the `keys` function of `start.sh`): backtick is the prefix, and the mouse is on. To select text for copying, hold `Fn` while dragging in Terminal, or `Option` in iTerm2. Running `bash start.sh` again applies the keys to a session that is already running.
+
 ## 2b. Or: start at login, no tmux
 
 ```bash
