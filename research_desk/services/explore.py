@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import OrderedDict
 from datetime import date, timedelta
 from statistics import median
 from typing import Callable, Dict, List, Optional, Sequence
@@ -117,8 +118,54 @@ def search(conn, query: str, category: str = "", limit: int = 40, parts: Sequenc
     return [r for r in found if any(cats.in_family(s, r["category"], r["name"]) for s in wanted)][:limit]
 
 
-def history(conn, code: str) -> list:
-    return [(r["date"], r["nav"]) for r in db.rows(conn, "SELECT date, nav FROM scheme_nav WHERE code = ? ORDER BY date", (code,))]
+# ---- Remembered histories -------------------------------------------------
+# Reading and measuring every fund of a category took most of a second, so both the
+# histories and the figures worked out from them are kept until a fund's history changes.
+
+SERIES_KEPT = 200  # funds
+_remember = threading.Lock()
+_series: "OrderedDict" = OrderedDict()
+_figures: Dict[tuple, tuple] = {}
+
+
+def history_mark(conn, code: str) -> Optional[tuple]:
+    """Changes whenever the stored history of a fund does; None if there is none. Cheap to ask."""
+    row = conn.execute("""SELECT (SELECT history_fetched FROM scheme WHERE code = :c),
+        (SELECT date FROM scheme_nav WHERE code = :c ORDER BY date LIMIT 1), date, nav
+        FROM scheme_nav WHERE code = :c ORDER BY date DESC LIMIT 1""", {"c": code}).fetchone()
+    return tuple(row) if row else None
+
+
+def history(conn, code: str, mark: Optional[tuple] = None) -> list:
+    """(date, NAV) pairs, oldest first. The list is shared: do not change it."""
+    mark = mark or history_mark(conn, code)
+    if not mark:
+        return []
+    key = (str(config.db_path()), code)
+    with _remember:
+        kept = _series.get(key)
+        if kept and kept[0] == mark:
+            _series.move_to_end(key)
+            return kept[1]
+    series = [(r[0], r[1]) for r in conn.execute("SELECT date, nav FROM scheme_nav WHERE code = ? ORDER BY date", (code,))]
+    with _remember:
+        _series[key] = (mark, series)
+        _series.move_to_end(key)
+        while len(_series) > SERIES_KEPT:
+            _series.popitem(last=False)
+    return series
+
+
+def figure(conn, code: str, name: tuple, work: Callable[[list], object], mark: Optional[tuple] = None):
+    """`work(history)`, worked out once for each version of a fund's history."""
+    mark = mark or history_mark(conn, code)
+    key = (str(config.db_path()), code) + name
+    kept = _figures.get(key)
+    if kept and kept[0] == mark:
+        return kept[1]
+    value = work(history(conn, code, mark))
+    _figures[key] = (mark, value)
+    return value
 
 
 def _is_fresh(row: dict) -> bool:
@@ -295,17 +342,17 @@ def rank(conn, category: str, window: int, weights: Dict[str, float], query: str
         codes = [c for c in codes if match(dict(conn.execute("SELECT * FROM scheme WHERE code = ?", (c,)).fetchone()))]
     for code in codes:
         row = dict(conn.execute("SELECT * FROM scheme WHERE code = ?", (code,)).fetchone())
-        series = history(conn, code)
+        mark = history_mark(conn, code)
         closed = _days_between(row["nav_date"], latest) > 30
-        behind = bool(series) and _days_between(series[-1][0], row["nav_date"]) > 10
-        if not series and _is_fresh(row):
+        behind = bool(mark) and _days_between(mark[2], row["nav_date"]) > 10
+        if not mark and _is_fresh(row):
             others.append({**row, **calc.fund_metrics([], window), "why": "No return history is available"})
             continue
-        if not series or (behind and not _is_fresh(row)):
+        if not mark or (behind and not _is_fresh(row)):
             pending += 1  # never downloaded, or old enough to download again
             waiting.append(code)
             continue
-        item = {**row, **calc.fund_metrics(series, window)}
+        item = {**row, **figure(conn, code, ("metrics", window), lambda s: calc.fund_metrics(s, window), mark)}
         if closed:
             others.append({**item, "why": "AMFI has no recent NAV for it"})
         elif behind:

@@ -3,7 +3,8 @@
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;flex-wrap:wrap;min-height:100vh}
 nav{flex:1 0 210px;max-width:100%;background:var(--side);padding:24px 14px;display:flex;flex-direction:column;gap:4px}
 .brand{font-size:20px;line-height:1.3;font-weight:600;padding:0 12px 18px}
-nav a{color:var(--text);text-decoration:none;padding:11px 12px;border-radius:8px}
+nav a{color:var(--text);text-decoration:none;padding:11px 12px;border-radius:8px;transition:background-color .18s,color .18s}
+nav a:hover{background:#191e20}
 nav a[aria-current=page]{background:#1c2123;color:var(--green);font-weight:600}
 nav p{padding:12px}
 nav summary{padding:11px 12px;border-radius:8px;color:var(--muted);font-weight:400}
@@ -52,3 +53,20 @@ ul{margin:0;padding-left:18px}summary{cursor:pointer;font-weight:600}details.car
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 #toast{position:fixed;right:16px;bottom:16px;max-width:420px}
 #toast div{background:var(--raise);border:1px solid #3a4446;padding:12px 14px;border-radius:8px;margin-top:8px}
+
+/* Smoothness: gentle changes of colour, a dim while working, grey blocks while loading. */
+html{scrollbar-gutter:stable}
+a.button,button,input,select{transition:background-color .18s,border-color .18s,color .18s,transform .08s,filter .18s}
+a.button:hover,button:hover{filter:brightness(1.18)}
+a.button:active,button:active{transform:scale(.97)}
+button.type::before{content:"✓";display:inline-block;width:0;opacity:0;overflow:hidden;vertical-align:bottom;transition:width .18s,opacity .18s,margin .18s}
+button.type[aria-pressed=true]::before{width:1em;margin-right:6px;opacity:1}
+button.link{transition:opacity .18s,visibility .18s}.gone{opacity:0;visibility:hidden}
+.chips-space{min-height:42px}
+main,.fades{transition:opacity .18s}
+.busy{opacity:.55;cursor:progress}
+.placeholder{height:150px;border-radius:12px;background:linear-gradient(100deg,var(--card) 30%,var(--raise) 50%,var(--card) 70%);background-size:300% 100%;animation:shimmer 1.4s linear infinite}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+details[open]>:not(summary){animation:reveal .2s ease-out}
+@keyframes reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*,*::before{transition:none!important;animation:none!important}}

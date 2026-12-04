@@ -30,8 +30,10 @@ browser (static/, ECharts) <── JSON ── api.py (FastAPI, 127.0.0.1) <─�
 |---|---|
 | Python + FastAPI | Straightforward data parsing; small footprint |
 | SQLite | One local file, no server |
+| Histories and per-fund figures kept in memory | The plan took most of a second to work out; kept figures are dropped when a fund's history changes, and worked out once in the background at start |
 | No frontend build | Nothing to install or break; ECharts is vendored |
 | Local only | Portfolio data stays on the laptop |
+| Screens keep their last answer | Returning to My plan or Find funds shows at once, then refreshes quietly; motion is off for people who ask for reduced motion |
 | Snapshot backup, not two-way sync | No merge conflicts; one user, one machine |
 | Fundamentals by CSV | Automatic extraction from filings is not yet proven |
 

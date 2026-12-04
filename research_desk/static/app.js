@@ -301,7 +301,7 @@ async function data() {
 
 const routes = { "": guidePage, plan: guidePage, find: findPage, dashboard, explore: explorer, scheme: schemeDetail, mix: buildMix, funds, fund: fundDetail, stocks, stock: stockDetail, invest, planner, import: importer, data };
 let turn = 0;
-async function route() {
+async function route(moved) {
   const mine = ++turn;
   const [name, id] = location.hash.replace(/^#\//, "").split("/");
   const section = { fund: "funds", stock: "stocks", scheme: "find", plan: "" }[name] ?? (name || "");
@@ -309,14 +309,18 @@ async function route() {
   const more = document.getElementById("more");
   more.open = !!more.querySelector("a[aria-current=page]"); // closed unless you are on one of its screens
   const view = document.getElementById("view");
+  const done = busy(view); // the old screen dims if the next one is slow
   try {
     const content = await (routes[name || ""] || guidePage)(Number(id) || id);
     if (mine !== turn) return;
     view.replaceChildren(...content.filter(Boolean));
     disposeCharts();
+    if (moved) { window.scrollTo(0, 0); enter(view); }
   } catch (error) {
     if (mine === turn) view.replaceChildren(h("div", { class: "alert" }, error.message));
-  }
+  } finally { done(mine !== turn); }
 }
-addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
-route();
+addEventListener("hashchange", () => route(true));
+route(true);
+// Fetch the other main screen ahead of time.
+setTimeout(() => api("/api/guide/leaders?types=").then((d) => remembered.leaders.set("", d)).catch(() => {}), 1500);

@@ -39,12 +39,20 @@ function backtestChart(p) {
     lineChart([{ name: "Worth", data: p.path.map((x) => [x[0], Math.round(x[2])]), area: true }, { name: "Money put in", data: p.path.map((x) => [x[0], Math.round(x[1])]), dashed: true, extra: { color: "#eceeee" } }], "tall", { tooltip: { trigger: "axis", valueFormatter: (v) => rupee(v) }, yAxis: axis({ type: "value", axisLabel: { formatter: (v) => money(v) } }) })];
 }
 
-// Optional types: tick any number, or none.
+// Optional types: tick any number, or none. The tick shows at once; `.set` brings it in line later.
 function typeChips(types, ticked, onChange) {
-  const toggle = (key) => onChange(ticked.includes(key) ? ticked.filter((k) => k !== key) : ticked.concat(key));
-  return h("div", { class: "row types", role: "group", "aria-label": "Types, optional" },
-    types.map((t) => h("button", { type: "button", class: "type", title: t.about, "aria-pressed": ticked.includes(t.key) ? "true" : "false", onclick: attempt(() => toggle(t.key)) }, (ticked.includes(t.key) ? "✓ " : "") + t.label)),
-    ticked.length ? h("button", { type: "button", class: "link", onclick: attempt(() => onChange([])) }, "Clear") : null);
+  let now = [];
+  const pick = (keys) => { el.set(keys); return onChange(keys); };
+  const buttons = types.map((t) => h("button", { type: "button", class: "type", title: t.about, onclick: attempt(() => pick(now.includes(t.key) ? now.filter((k) => k !== t.key) : now.concat(t.key))) }, t.label));
+  const clear = h("button", { type: "button", class: "link", onclick: attempt(() => pick([])) }, "Clear");
+  const el = h("div", { class: "row types", role: "group", "aria-label": "Types, optional" }, buttons, clear);
+  el.set = (keys) => {
+    now = keys.slice();
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", now.includes(types[i].key) ? "true" : "false"));
+    clear.classList.toggle("gone", !now.length);
+  };
+  el.set(ticked);
+  return el;
 }
 
 const figures = (f, window) => (f && f.window_return !== null && f.window_return !== undefined
@@ -108,7 +116,7 @@ function section(title, ...children) {
   return el;
 }
 
-function detailSections(d, reload) {
+function detailSections(d, reload, save) {
   const picked = d.slots.filter((s) => s.pick);
   const more = [];
   if (picked.length) more.push(h("div", { class: "wide" },
@@ -127,10 +135,10 @@ function detailSections(d, reload) {
       })),
       ranked.length ? bars(ranked.map((f) => f.name), [{ name: "Your fund", data: ranked.map((f) => +f.standing.figures.window_return.toFixed(1)) }, { name: "Middle of its type", data: ranked.map((f) => (f.standing.typical.window_return === undefined ? null : +f.standing.typical.window_return.toFixed(1))) }], "tall", (v) => pct(v)) : null));
   }
-  return [more.length ? section("Charts and more detail", ...more) : null, rulesBox(d, reload)];
+  return [more.length ? section("Charts and more detail", ...more) : null, rulesBox(d, reload, save)];
 }
 
-function planResults(d, reload) {
+function planResults(d, reload, save) {
   const total = d.slots.reduce((a, s) => a + s.monthly, 0);
   return [
     d.waiting.length ? card("Still collecting data", h("p", {}, d.waiting.length + " funds are not downloaded yet. The app fetches them by itself and fills in below.")) : null,
@@ -138,7 +146,7 @@ function planResults(d, reload) {
     card("Your plan: " + rupee(d.monthly) + " a month", d.slots.length ? planParts(d, reload) : empty("Enter a monthly amount above."),
       d.slots.length ? h("div", { class: "part total" }, h("strong", {}, "Total"), h("strong", {}, rupee(total) + " a month")) : null,
       plain("Before putting money in, check each fund on Groww for expense ratio, exit load, holdings and a change of fund manager. The app does not know these.")),
-    outlookCard(d), compareCard(d), ...detailSections(d, reload)].flat().filter(Boolean);
+    outlookCard(d), compareCard(d), ...detailSections(d, reload, save)].flat().filter(Boolean);
 }
 
 async function noList() {
@@ -156,14 +164,54 @@ async function guidePage() {
   const monthly = h("input", { type: "number", min: 0, step: 500, required: true });
   const years = h("input", { type: "number", min: 1, max: 40, class: "tiny", required: true });
   const chips = h("div", { class: "stack-small" });
-  const progress = h("div", {}), results = h("div", { class: "stack" });
-  let timer = null, shown = "", current = null;
+  const progress = h("div", {}), results = h("div", { class: "stack fades" }, placeholders(3));
+  let timer = null, shown = "", current = null, types = null, asked = 0, saves = 0, queue = Promise.resolve();
 
+  const draw = (d, fill) => {
+    const first = !shown;
+    current = d;
+    if (fill || first) { monthly.value = Math.round(d.monthly); years.value = d.horizon; }
+    if (!types) {
+      types = typeChips(d.types, d.parts, (parts) => save({ types: parts }));
+      chips.replaceChildren(plain("Only want some types? Optional: tick one or more. With nothing ticked, the plan decides for you."), types);
+    } else types.set(d.parts);
+    const next = JSON.stringify(d);
+    if (next === shown) return; // redraw only when something changed, so charts do not flicker
+    shown = next;
+    results.replaceChildren(...planResults(d, reload, save));
+    if (results.isConnected) { disposeCharts(); enter(results, first ? 0 : 0.35); }
+  };
+
+  const load = attempt(async (fill) => {
+    clearTimeout(timer);
+    const mine = ++asked;
+    const d = await api("/api/guide");
+    if (mine !== asked) return; // a newer request is on its way
+    remembered.plan = d;
+    draw(d, fill === true);
+    if (!d.waiting.length) progress.replaceChildren();
+    else if (!tried.has("guide")) { tried.add("guide"); setTimeout(fetchIfIdle, 0); }
+    if (d.waiting.length) timer = setTimeout(() => { if (results.isConnected) load(); }, 20000);
+  });
+  const reload = async (fill) => {
+    const done = busy(results);
+    try { await load(fill); } finally { done(); }
+  };
+
+  // Saves go out one at a time and only the last one redraws, so quick ticks never fight each other.
   const save = async (changes) => {
     if (!current) return;
     const typed = monthly.value === "" ? null : +monthly.value;
-    await api("/api/guide/view", { method: "PUT", json: Object.assign({ monthly: current.running && typed === current.running ? null : typed, years: +years.value || 10, keep: current.keep, types: current.parts }, changes) });
-    await load(true);
+    const body = Object.assign({ monthly: current.running && typed === current.running ? null : typed, years: +years.value || 10, keep: current.keep, types: current.parts }, changes);
+    current = Object.assign({}, current, { parts: body.types, keep: body.keep });
+    const mine = ++saves;
+    asked += 1; // whatever is being loaded now is already out of date
+    const done = busy(results);
+    try {
+      queue = queue.catch(() => {}).then(() => api("/api/guide/view", { method: "PUT", json: body }));
+      await queue;
+      if (mine === saves) await load(true);
+    } finally { done(mine !== saves); }
   };
 
   // If the update job is already working it fetches these first, so do not download them twice.
@@ -176,39 +224,20 @@ async function guidePage() {
     if (progress.isConnected) await load();
   });
 
-  const load = attempt(async (fill) => {
-    clearTimeout(timer);
-    const d = await api("/api/guide");
-    current = d;
-    if (fill === true || !shown) { monthly.value = Math.round(d.monthly); years.value = d.horizon; }
-    const next = JSON.stringify(d);
-    if (next !== shown) { // redraw only when something changed, so charts do not flicker
-      shown = next;
-      chips.replaceChildren(plain("Only want some types? Optional: tick one or more. With nothing ticked, the plan decides for you."), typeChips(d.types, d.parts, (types) => save({ types })));
-      results.replaceChildren(...planResults(d, load));
-      disposeCharts();
-    }
-    if (!d.waiting.length) progress.replaceChildren();
-    else if (!tried.has("guide")) { tried.add("guide"); setTimeout(fetchIfIdle, 0); }
-    if (d.waiting.length) timer = setTimeout(() => { if (results.isConnected) load(); }, 20000);
-  });
-
+  if (remembered.plan) draw(remembered.plan, true);
   setTimeout(load, 0);
   return head.concat(
     card(null, h("form", { class: "row", onsubmit: attempt(() => save({})) }, field("Monthly ₹", monthly), field("Years until you need the money", years), h("button", { class: "primary", type: "submit" }, "Update")), chips),
     progress, results);
 }
 
-function rulesBox(d, reload) {
+function rulesBox(d, reload, save) {
   const inputs = {};
   const labels = { nifty: "Large cap", flexi: "Flexi cap", mid: "Mid cap", small: "Small cap" };
   for (const k of Object.keys(labels)) inputs[k] = h("input", { type: "number", min: 0, max: 100, step: 5, value: d.split[k], class: "tiny" });
   const keep = h("input", { type: "checkbox" });
   keep.checked = d.keep;
-  keep.addEventListener("change", attempt(async () => {
-    await api("/api/guide/view", { method: "PUT", json: { monthly: d.running && d.monthly === d.running ? null : d.monthly, years: d.horizon, keep: keep.checked, types: d.parts } });
-    await reload();
-  }));
+  keep.addEventListener("change", attempt(() => save({ keep: keep.checked })));
   return section("How this plan is made, and how to change the rules",
     h("ul", {}, d.notes.map((n) => h("li", {}, n)),
       h("li", {}, "Large cap here means Nifty 50 index funds."),
@@ -229,27 +258,53 @@ async function findPage() {
   if (!info.total) return head.concat(autoBox(), await noList());
 
   const text = h("input", { type: "search", placeholder: "Type a fund name, for example parag parikh", class: "long", "aria-label": "Fund name", value: findState.text });
-  const chips = h("div", {}), found = h("div", {}), leaders = h("div", { class: "stack" });
-  let timer = null, types = null;
+  const chips = h("div", { class: "chips-space" }), found = h("div", {}), leaders = h("div", { class: "stack fades" }, placeholders(2));
+  let timer = null, types = null, asked = 0, searched = 0, shown = "", typing = null;
 
   const search = attempt(async () => {
+    clearTimeout(typing);
     findState.text = text.value.trim();
+    const mine = ++searched;
     if (findState.text.length < 2) { found.replaceChildren(findState.text ? plain("Type at least two letters.") : ""); return; }
     const list = await api("/api/explore/search?" + new URLSearchParams({ q: findState.text, types: findState.types.join(",") }));
+    if (mine !== searched) return;
     found.replaceChildren(list.length ? table(["Fund", "Type", ""], list.slice(0, 15).map((s) => [fundLink(s), shortCategory(s.category), graphsButton(s.code)])) : empty(findState.types.length ? "No fund of the ticked types matches. Clear the ticks to search everything." : "No fund matches."));
   });
+  // Results follow the typing.
+  text.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(search, 250); });
 
-  const load = attempt(async () => {
-    clearTimeout(timer);
-    const d = await api("/api/guide/leaders?" + new URLSearchParams({ types: findState.types.join(",") }));
-    types = d.types;
-    chips.replaceChildren(typeChips(types, findState.types, async (next) => { findState.types = next; await load(); await search(); }));
+  const draw = (d) => {
+    if (!types) {
+      types = typeChips(d.types, findState.types, async (next) => { findState.types = next; await Promise.all([load(), search()]); });
+      chips.replaceChildren(types);
+    }
+    const next = JSON.stringify(d.parts);
+    if (next === shown) return;
+    const first = !shown;
+    shown = next;
     leaders.replaceChildren(h("h2", {}, "Leading funds"), h("div", { class: "wide" }, d.parts.map((p) => card(p.label, plain(p.about),
       p.pending ? h("p", { class: "muted" }, "Collecting data: waiting for " + p.pending + " of " + p.total + " funds.") : p.top.length ? p.top.map((f) => h("div", { class: "part" }, h("div", { class: "part-main" }, h("div", { class: "part-name" }, f.rank + ". ", fundName(f)), h("div", { class: "small muted" }, figures(f, 5))), h("div", { class: "part-side" }, graphsButton(f.code)))) : empty("Not enough history to rank."),
       p.compared ? plain(p.compared + " funds compared.") : null))));
-    if (d.parts.some((p) => p.pending)) timer = setTimeout(() => { if (leaders.isConnected) load(); }, 20000);
+    if (leaders.isConnected) enter(leaders, first ? 0 : 0.35);
+  };
+
+  const load = attempt(async () => {
+    clearTimeout(timer);
+    const mine = ++asked, key = findState.types.slice().sort().join(",");
+    const known = remembered.leaders.get(key);
+    if (known) draw(known);
+    const done = busy(leaders);
+    try {
+      const d = await api("/api/guide/leaders?" + new URLSearchParams({ types: key }));
+      remembered.leaders.set(key, d);
+      if (mine !== asked) return;
+      draw(d);
+      if (d.parts.some((p) => p.pending)) timer = setTimeout(() => { if (leaders.isConnected) load(); }, 20000);
+    } finally { done(mine !== asked); }
   });
 
+  const known = remembered.leaders.get(findState.types.slice().sort().join(","));
+  if (known) draw(known);
   setTimeout(async () => { await load(); if (findState.text) await search(); }, 0);
   return head.concat(
     card(null, h("form", { class: "row", onsubmit: search }, field("Fund", text), h("button", { class: "primary", type: "submit" }, "Search")), plain("Types (optional):"), chips, found),
@@ -263,11 +318,15 @@ function outlookSection(code, planSpot) {
   const monthly = h("input", { type: "number", min: 0, step: 500, value: outlookState.monthly });
   const lump = h("input", { type: "number", min: 0, step: 10000, value: outlookState.lump });
   const years = h("input", { type: "number", min: 1, max: 40, value: outlookState.years, class: "tiny" });
-  const results = h("div", { class: "stack" });
+  const results = h("div", { class: "stack fades" }, placeholders(2));
+  let asked = 0, drawn = false;
   const load = attempt(async () => {
     Object.assign(outlookState, { monthly: +monthly.value || 0, lump: +lump.value || 0, years: +years.value || 5 });
-    const d = await api("/api/explore/fund/" + code + "/outlook?" + new URLSearchParams(outlookState));
-    if (!d.available) return;
+    const mine = ++asked, done = busy(results);
+    let d;
+    try { d = await api("/api/explore/fund/" + code + "/outlook?" + new URLSearchParams(outlookState)); } finally { done(mine !== asked); }
+    if (mine !== asked) return;
+    if (!d.available) { results.replaceChildren(); return; }
     if (planSpot && d.part) planSpot.replaceChildren(h("button", { type: "button", class: d.chosen ? "" : "primary", onclick: attempt(async () => {
       const r = await api("/api/guide/choice", { method: "PUT", json: { part: d.part.key, code: d.chosen ? null : code } });
       toast(d.chosen ? "My plan chooses the " + d.part.label + " fund by itself again."
@@ -288,6 +347,8 @@ function outlookSection(code, planSpot) {
       lineChart([{ name: "This fund", data: d.compare.fund.map((x) => [x[0], +x[1].toFixed(1)]) }].concat(d.compare.middle ? [{ name: "Middle of " + d.compare.count + " funds", data: d.compare.middle.map((x) => [x[0], +x[1].toFixed(1)]), dashed: true }] : []), "tall")));
     results.replaceChildren(...out);
     disposeCharts();
+    enter(results, drawn ? 0.35 : 0);
+    drawn = true;
   });
   setTimeout(load, 0);
   return [card("Try an amount", h("form", { class: "row", onsubmit: load }, field("Monthly ₹", monthly), field("One-time ₹", lump), field("Years", years), h("button", { class: "primary", type: "submit" }, "Show"))), results];

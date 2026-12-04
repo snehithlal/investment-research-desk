@@ -47,6 +47,23 @@ const attempt = (fn) => async (event) => {
   try { await fn(event); } catch (error) { toast(error.message); }
 };
 
+// ---- Smoothness -----------------------------------------------------------
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+// New content eases in. `from` is the starting opacity: 0 for a new screen, higher for an update.
+function enter(el, from = 0) {
+  if (!calm.matches && el.animate) el.animate([{ opacity: from, transform: from ? "none" : "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+}
+// Dim something while it is being worked out, but only if that takes long enough to notice.
+function busy(el) {
+  const timer = setTimeout(() => el.classList.add("busy"), 120);
+  return (keep) => { clearTimeout(timer); if (!keep) el.classList.remove("busy"); };
+}
+// Grey blocks that hold the space until the first answer arrives.
+const placeholders = (count) => h("div", { class: "stack", "aria-hidden": "true" }, Array.from({ length: count }, () => h("div", { class: "placeholder" })));
+// The last answers, so that a screen you return to shows at once and then refreshes quietly.
+const remembered = { plan: null, leaders: new Map(), status: "" };
+
 // Charts are created once their box is on screen with a width, and freed once removed.
 const charts = new Map(); // element -> { instance, observer }
 function chart(option, size) {

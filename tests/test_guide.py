@@ -298,3 +298,14 @@ def test_a_young_fund_does_not_make_the_plan_range_rosy(market):
         short = guide.build(conn, 30000, 10, True)["mix"]
     assert short["range"] is None and short["outcome"] is None and short["cautious"]["rate"] == 7
     assert short["cautious"]["put_in"] == 3600000 and short["cautious"]["value"] > 3600000
+
+
+def test_remembered_figures_follow_a_changed_history(market):
+    with db.session() as conn:
+        flexi = lambda: next(s for s in guide.build(conn, 30000, 10, True)["slots"] if s["key"] == "flexi")
+        before = flexi()["pick"]["window_return"]
+        assert explore.history(conn, "10") is explore.history(conn, "10")  # kept, not read twice
+        conn.execute("UPDATE scheme_nav SET nav = nav * 1.1 WHERE code = '10' AND date = (SELECT MAX(date) FROM scheme_nav WHERE code = '10')")
+        assert flexi()["pick"]["window_return"] > before + 1
+        conn.execute("DELETE FROM scheme_nav WHERE code = '10'")
+        assert explore.history(conn, "10") == []

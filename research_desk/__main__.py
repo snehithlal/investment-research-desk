@@ -9,10 +9,10 @@ import sys
 import urllib.request
 import webbrowser
 from pathlib import Path
-from threading import Timer
+from threading import Thread, Timer
 
 from . import config, db
-from .services import autopilot, backup, explore, seed, sync
+from .services import autopilot, backup, explore, guide, seed, sync
 
 
 def _already_running(url: str) -> bool:
@@ -66,6 +66,7 @@ def main(argv=None) -> int:
         backup.daily_copy()
         if not args.no_sync:
             autopilot.start()
+        Thread(target=guide.warm_up, daemon=True).start()
         print("Investment Research Desk at %s  (data: %s)" % (url, config.home()))
         if not args.no_browser:
             Timer(1.0, webbrowser.open, [url]).start()

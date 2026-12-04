@@ -35,10 +35,10 @@ function autoText(s) {
 
 // A status line that keeps itself current while it is on screen.
 function autoBox() {
-  const box = h("div", { class: "note", role: "status" }, "Checking automatic updates…");
+  const box = h("div", { class: "note", role: "status" }, remembered.status || "Checking automatic updates…");
   const follow = async () => {
     let s = null;
-    try { s = await api("/api/auto/status"); box.textContent = autoText(s); }
+    try { s = await api("/api/auto/status"); remembered.status = autoText(s); if (box.textContent !== remembered.status) box.textContent = remembered.status; }
     catch (error) { box.textContent = "The app is not responding. Reload this page in a minute."; }
     if (box.isConnected) setTimeout(follow, 5000);
   };

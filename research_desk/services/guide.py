@@ -174,8 +174,8 @@ def _usable(conn, slot: dict, result: dict) -> List[dict]:
     """The ranked funds that may be picked automatically."""
     if "max_day_move" not in slot or result["pending"]:
         return result["ranked"]
-    return [r for r in result["ranked"]
-            if calc.biggest_day_move(calc.last_years(explore.history(conn, r["code"]), WINDOW)) <= slot["max_day_move"]]
+    move = lambda series: calc.biggest_day_move(calc.last_years(series, WINDOW))
+    return [r for r in result["ranked"] if explore.figure(conn, r["code"], ("day_move",), move) <= slot["max_day_move"]]
 
 
 def build(conn, monthly: Optional[float] = None, horizon: Optional[int] = None, keep: Optional[bool] = None,
@@ -344,6 +344,13 @@ def mix_outlook(conn, picks: List[tuple], horizon: int) -> Optional[dict]:
             "backtest": calc.sip_backtest(histories, chosen, min(max(horizon, 1), 10))}
 
 
+def warm_up() -> None:
+    """Work everything out once, so the first screen opens without a pause."""
+    with db.session() as conn:
+        build(conn)
+        leaders(conn, [])
+
+
 def waiting_codes(conn) -> List[str]:
     """Everything any version of the plan could need."""
     return build(conn, monthly=DEFAULT_MONTHLY, horizon=10, parts=[s["key"] for s in cats.SLOTS])["waiting"]
@@ -362,7 +369,7 @@ def category_line(conn, row: dict, years: int = WINDOW) -> Optional[dict]:
     for peer in db.rows(conn, "SELECT code, name, category FROM scheme WHERE category = ? AND plan_status = 'direct_growth'", (row["category"],)):
         if slot and not cats.in_slot(slot, peer["category"], peer["name"]):
             continue
-        values = {d[:7]: v for d, v in calc.month_ends(explore.history(conn, peer["code"]))}
+        values = explore.figure(conn, peer["code"], ("months",), lambda s: {d[:7]: v for d, v in calc.month_ends(s)})
         if all(m in values for m in months):
             peers.append([values[m] / values[start] * 100 for m in months])
     return {"group": slot["label"] if slot else row["category"], "count": len(peers),
