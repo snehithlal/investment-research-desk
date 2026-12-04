@@ -1,0 +1,21 @@
+{
+ "instruments": [
+  {
+   "kind": "mf",
+   "name": "Parag Parikh Flexi Cap",
+   "isin": "INF879O01027",
+   "category": "Flexi cap",
+   "asset_class": "equity_fund",
+   "sip": 5000
+  },
+  {
+   "kind": "stock",
+   "name": "HDFC Bank",
+   "symbol": "HDFCBANK",
+   "sector": "Financials",
+   "is_financial": 1,
+   "asset_class": "stock"
+  }
+ ],
+ "settings": {}
+}

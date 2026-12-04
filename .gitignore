@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+# Personal data never goes into git
+local/*
+!local/README.md
+*.db
+*.db-*
+*.xlsx
+research-desk-*.json
+.DS_Store
