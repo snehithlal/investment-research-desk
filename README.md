@@ -28,15 +28,23 @@ Needs tmux (`brew install tmux`) and Python 3.9 or newer. The first download can
 
 Prefer it to start by itself at login, without tmux? Use `./auto.sh` instead (`./auto.sh off` to remove). Use one or the other. Details: [docs/INSTALL.md](docs/INSTALL.md).
 
-## What is in the dashboard
+## What is in the app
+
+The menu has three screens. Everything else is folded under **More**.
 
 | Screen | What you get |
 |---|---|
-| Where to invest (first screen) | Scans the funds by itself, splits your monthly amount by your own rules, shows your running SIPs beside them, an expected range with graphs, and a search for any fund |
-| Dashboard | Nifty 50, Midcap 150, Smallcap 250 and Nifty 500 with P/E, portfolio value, XIRR, asset mix, sectors, market breadth, alerts, buy zone |
-| All funds | Every open-ended Direct Growth fund: search, rank a category by weights you set, and a detailed page per fund (expected range from past stretches, past SIP, yearly and rolling returns, against its group) |
-| My plan | Choose funds and monthly amounts: past SIP result, assumed-rate scenarios, plan checks, save to your funds |
-| Your funds | NAV, 1/3/5-year returns, rolling returns, worst fall, expense ratio, size, exit load, Groww link |
+| My plan (first screen) | Fills itself in: one fund and a monthly amount per type, from your running SIPs and your rules, an expected range with graphs, and what differs from your SIPs now. Nothing has to be chosen or uploaded |
+| My funds | NAV, 1/3/5-year returns, rolling returns, worst fall, expense ratio, size, exit load, Groww link |
+| Find funds | Search any fund, or see the leaders in each type. Each fund has a detailed page (expected range, past SIP, yearly and rolling returns, against its group) |
+
+**Types are optional.** Large cap, Flexi cap, Mid cap, Small cap, Debt and Gold can be ticked in any number; with nothing ticked the plan decides. Large cap in the plan means Nifty 50 index funds.
+
+| Under More | What you get |
+|---|---|
+| Market dashboard | Nifty 50, Midcap 150, Smallcap 250 and Nifty 500 with P/E, portfolio value, XIRR, asset mix, sectors, market breadth, alerts, buy zone |
+| All categories | Rank any AMFI category by weights you set |
+| Try your own mix | Put funds and amounts together yourself: past SIP result, assumed-rate scenarios, checks |
 | Stocks and screener | Your quality rules, badges, price with 200-day average, weekly RSI, delivery %, fundamentals, thesis, exit triggers, AI summaries |
 | SIP table | Splits a new amount toward your target mix, SIP plan table (current, new, change, action), stocks passing your rules |
 | Returns planner | Weak, middle and strong scenarios, inflation, a 30% fall, and a fund-by-fund breakdown |

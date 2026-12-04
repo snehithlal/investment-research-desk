@@ -46,7 +46,7 @@ async function funds() {
       fundReturn(f, "1"), fundReturn(f, "3"), fundReturn(f, "5"), pct(ref.expense, 2),
       ref.aum_cr ? ref.aum_cr.toLocaleString("en-IN") : "—", ref.exit_load || "—", growwButton(f)];
   });
-  return [h("h1", {}, "Your funds"),
+  return [h("h1", {}, "My funds"),
     h("div", { class: "note" }, "Values marked * were copied from public fund pages (the date is on each fund page) and sites disagree on some. After a sync, NAV and returns are calculated from NAV history instead. Expense ratio, size and exit load always come from that copy."),
     card(null, list.length ? table(["Fund", "SIP", "NAV", "1Y", "3Y a year", "5Y a year", "Expense", "Size ₹ Cr", "Exit load", ""], rows) : empty("No funds. Run ./run.sh seed.")),
     addForm("mf")];
@@ -202,7 +202,7 @@ async function invest() {
   };
   sipInputs.forEach((x) => x.input.addEventListener("input", refresh)); refresh();
   return [h("h1", {}, "SIP table and stocks"), h("p", { class: "muted" }, "Arithmetic on your own targets and rules, for the funds you already track. It never suggests selling."),
-    h("div", { class: "note" }, "To scan all funds, use ", h("a", { href: "#/" }, "Where to invest"), "."),
+    h("div", { class: "note" }, "For a plan that picks funds by itself, open ", h("a", { href: "#/" }, "My plan"), "."),
     card(null, h("form", { class: "row", onsubmit: load }, field("Amount to invest ₹", amount), h("button", { class: "primary", type: "submit" }, "Split it"))), result,
     card("Plan your SIPs", table(["Fund", "Current SIP", "New SIP", "Change", "Action"], sipInputs.map((x) => [x.f.name, rupee(x.f.sip), x.input, x.change, x.action])), total,
       h("div", {}, h("button", { class: "primary", onclick: attempt(async () => { await api("/api/sips", { method: "PUT", json: { planned: Object.fromEntries(sipInputs.map((x) => [x.f.id, +x.input.value || 0])) } }); toast("Plan saved. It does not change anything on Groww."); }) }, "Save plan"))),
@@ -299,13 +299,15 @@ async function data() {
         h("div", { class: "row" }, field("Near 200-DMA, ±%", near), field("Inflation, %", inflation), h("button", { class: "primary", type: "submit" }, "Save rules"))))];
 }
 
-const routes = { "": guidePage, dashboard, explore: explorer, scheme: schemeDetail, plan: buildPlan, funds, fund: fundDetail, stocks, stock: stockDetail, invest, planner, import: importer, data };
+const routes = { "": guidePage, plan: guidePage, find: findPage, dashboard, explore: explorer, scheme: schemeDetail, mix: buildMix, funds, fund: fundDetail, stocks, stock: stockDetail, invest, planner, import: importer, data };
 let turn = 0;
 async function route() {
   const mine = ++turn;
   const [name, id] = location.hash.replace(/^#\//, "").split("/");
-  const section = { fund: "funds", stock: "stocks", scheme: "explore" }[name] || name || "";
+  const section = { fund: "funds", stock: "stocks", scheme: "find", plan: "" }[name] ?? (name || "");
   document.querySelectorAll("nav a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === "#/" + section ? "page" : "false"));
+  const more = document.getElementById("more");
+  more.open = !!more.querySelector("a[aria-current=page]"); // closed unless you are on one of its screens
   const view = document.getElementById("view");
   try {
     const content = await (routes[name || ""] || guidePage)(Number(id) || id);

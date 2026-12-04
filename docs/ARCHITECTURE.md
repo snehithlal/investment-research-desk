@@ -17,7 +17,7 @@ browser (static/, ECharts) <── JSON ── api.py (FastAPI, 127.0.0.1) <─�
 | Path | Role |
 |---|---|
 | `research_desk/calc.py` | Pure calculations, no I/O |
-| `research_desk/categories.py` | One name per AMFI category; the parts of the Where to invest page |
+| `research_desk/categories.py` | One name per AMFI category; the six types My plan uses |
 | `research_desk/sources/` | One file per external source; parsers are pure |
 | `research_desk/services/` | sync, explore, guide, autopilot, portfolio, screener, importer, backup, summarizer, seed |
 | `research_desk/api.py` | HTTP API and request guard |

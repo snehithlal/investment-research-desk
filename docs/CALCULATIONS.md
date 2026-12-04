@@ -26,21 +26,22 @@ Code: `research_desk/calc.py`. Change both together. Missing input gives no resu
 
 Pass needs ROCE above, debt to equity below, 3Y profit CAGR above and pledge below your values. Any failed rule: fail. Otherwise any unknown: missing data. Banks and lenders: screened separately. Badges: current P/E below its 5-year median; close within your band of the 200-DMA. Thesis triggers apply to stocks.
 
-## Where to invest
+## My plan
 
 1. Target mix without stocks, rescaled to 100 (for 50/20/10 that is equity 62.5, debt 25, gold 12.5).
-2. Years under 3: all short duration debt. 3 to 4: equity at most 40, no mid or small cap.
-3. Equity money divided by the split setting (default, only an example: Nifty 50 index 35, flexi cap 35, mid cap 20, small cap 10).
-4. Amounts rounded to ₹100 so that they add up exactly.
-5. Each part's funds are ranked over 5 years with your weights. Nothing is picked until all of that group's returns are downloaded.
-6. Your running fund is kept if it ranks in the top third (can be switched off); otherwise the highest ranked.
-7. Short duration debt: a fund with a one-day move over 1% in the 5 years is not picked.
+2. Equity money divided by the split setting (default, only an example: Large cap (Nifty 50 index) 35, flexi cap 35, mid cap 20, small cap 10).
+3. Nothing ticked: under 3 years everything goes to short duration debt; 3 to 4 years equity is at most 40; under 5 years no mid or small cap.
+4. Types ticked: only those get money, in the proportions from steps 1 and 2 (equally if one of them has none there). The limits in step 3 do not apply; a warning is shown instead.
+5. Amounts rounded to ₹100 so that they add up exactly.
+6. Each type's funds are ranked over 5 years with your weights. Nothing is picked until all of that group's returns are downloaded.
+7. A fund you chose under Change fund is used as it is. Otherwise your running fund is kept if it ranks in the top third (can be switched off), else the highest ranked.
+8. Debt: a fund with a one-day move over 1% in the 5 years is not picked automatically.
 
 ## Expected range
 
-Annualised return of every stretch of N years ending at each month end. N is your years capped at 7, falling back to 5 or 3 until there are at least 24 stretches; otherwise no range is shown. Poor, middle and good are the 10th percentile, median and 90th percentile. Those rates are then applied to your one-time and monthly amounts for your years. Stretches overlap heavily, so they are far fewer independent observations than the count suggests. For a split, the funds are combined in proportion (rebalanced daily) over the dates they share. A middle rate above 15% is flagged.
+Annualised return of every stretch of N years ending at each month end. N is your years capped at 7, falling back to 5 or 3 until there are at least 24 stretches; otherwise no range is shown. Poor, middle and good are the 10th percentile, median and 90th percentile. Those rates are then applied to your one-time and monthly amounts for your years. Stretches overlap heavily, so they are far fewer independent observations than the count suggests. For the plan, the funds are combined in proportion (rebalanced daily) over the dates they share. A fund with less history than N + 3 years is replaced, for this range only, by the best ranked fund of its type that has enough, and the screen says so. If the stretches are still shorter than 5 years (or your years, if fewer), no range is shown, only the 7% figure. When the stretches amount to fewer than 2.5 separate ones, or the middle rate is above 15%, the 7% figure is shown first with a warning.
 
-## All funds
+## All categories
 
 Every compared figure uses the same period (5, 7 or 10 years) ending at the fund's latest NAV.
 
@@ -54,7 +55,7 @@ Every compared figure uses the same period (5, 7 or 10 years) ending at the fund
 
 Not ranked: younger than the period, AMFI NAV older than 30 days, downloaded history behind the latest NAV, or any one-day move over 25%. A history older than 7 days that is behind is downloaded again. Only funds that still exist are listed, so category figures flatter the past (closed and merged funds are missing).
 
-## Plan backtest
+## Mix backtest
 
 A fixed amount per fund on the first NAV on or after the 1st of each month, over the longest period all funds share, capped at your horizon or 10 years (at least 12 months). Result is the value at the last shared date, with XIRR. "Worst fall of the mix" holds the funds in your proportions, rebalanced daily, over their shared dates (up to 10 years). No taxes or exit loads.
 

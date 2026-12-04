@@ -1,29 +1,41 @@
 # User guide
 
-## Where to invest
+## My plan
 
-The first screen. Nothing needs to be chosen: it takes your running SIP total (or ₹10,000), assumes 10 years, and fills in by itself once the returns are downloaded.
+The first screen. Nothing needs to be chosen, added or uploaded: it takes your running SIP total (or ₹10,000), assumes 10 years, and fills in by itself once the returns are downloaded.
+
+**Optional controls**, remembered for next time:
+
+| Control | What it does |
+|---|---|
+| Monthly ₹ and years | Press Update after changing them |
+| Types | Tick any of Large cap, Flexi cap, Mid cap, Small cap, Debt, Gold. Only those get money. Nothing ticked: the plan decides. **Clear** removes the ticks |
+| Change fund | Under each fund: pick another of the leading funds, or go back to **Choose for me** |
 
 | Block | What it tells you |
 |---|---|
-| Where your rules put the money | One fund and a monthly amount per part, why it was picked, the next best, and your own fund's rank beside it |
-| What this split could become | Value after your years if the split earned a poor, middle or good past rate, and a cautious 7% |
-| Your active SIPs now | Each running fund's rank in its group, returns and worst fall |
-| Side by side | Your SIPs now against the rules. A difference alone is no reason to switch: tax and exit load apply |
-| The rules used | How the split is made; change the equity division here, the target mix under Data and backup |
+| Your plan | One fund and a monthly amount per type, why it was picked, and your own fund's rank beside it |
+| What it could become | Value after your years at a cautious 7%, and at poor, middle and good past rates |
+| Compared with your running SIPs | Now against the plan. A difference alone is no reason to switch: tax and exit load apply |
+| Charts and more detail | The split, each fund against its type, a past SIP of the plan, and how your running funds rank |
+| How this plan is made | The rules. Change the equity division and whether to keep your own funds here; the target mix under More, Data and backup |
 
-**Check a fund**: type a name, then **Expected range and graphs**. The fund page takes a monthly and one-time amount and shows the range, a past SIP, calendar-year returns, rolling returns, the fund against the middle of its group, NAV and falls.
+A ticked type is respected even where the rules would leave it out (for example small cap for 3 years); a warning says so.
+
+## Find funds
+
+Type a name and press **Search**, or look at the leading funds in each type below. Ticking types narrows both. Open a fund for its range, graphs and **Use in my plan**.
 
 The picks come from your rules applied to past NAVs. They are not advice, the app is not a licensed adviser, and no return is expected with any certainty.
 
-## Choosing funds yourself
+## Optional: other categories and your own mix
 
-1. Open **All funds**. The fund list and returns download by themselves; the status line shows progress.
-2. **Find a fund** by name, fund house or ISIN and open it to see its returns.
-3. **Rank a category**: pick a category, the period and your weights, then Rank. Missing returns are fetched first. Index fund categories mix different indices, so use "Name contains" (for example `nifty 50`).
-4. **Add to plan** for the funds you want to study.
-5. **My plan**: set monthly amounts and the years until you need the money, then Check this plan.
-6. **Save to my funds** adds them to Your funds with those amounts as planned SIPs. Nothing happens on Groww.
+Only needed for funds outside the six types, or to study a mix of your own. Both are under **More**.
+
+1. **All categories**: pick a category, the period and your weights, then Rank. Missing returns are fetched first. Index fund categories mix different indices, so use "Name contains" (for example `nifty 50`).
+2. **Add to mix** for the funds you want to study.
+3. **Try your own mix**: set monthly amounts and years, then Check this mix.
+4. **Save to my funds** adds them to My funds with those amounts as planned SIPs. Nothing happens on Groww.
 
 Before choosing, check on Groww what the app cannot: expense ratio, exit load, fund manager changes, holdings and tax treatment. A high rank describes the past on your weights; it is not a recommendation. "Plan not stated" means AMFI left Plan and Option blank: match the ISIN on Groww first.
 
@@ -32,7 +44,7 @@ Before choosing, check on Groww what the app cannot: expense ratio, exit load, f
 1. Open the dashboard. Check "Needs your attention" and the buy zone.
 2. Compare each index P/E with its average and look at market breadth.
 3. Open any stock with an alert and reread your thesis before doing anything.
-4. If investing new money, use Where to invest or SIP table, then place the order yourself in Groww.
+4. If investing new money, use My plan or the SIP table, then place the order yourself in Groww.
 
 ## Holdings
 
@@ -45,8 +57,8 @@ XIRR is calculated only for holdings whose order history adds up to the units he
 
 ## Adding funds and stocks
 
-- Fund: Your funds → Track another fund → name and ISIN of the **Direct Growth** plan.
-- Stock: Stocks and screener → name and NSE symbol. Mark banks and lenders, which are screened separately.
+- Fund: My funds → Track another fund → name and ISIN of the **Direct Growth** plan.
+- Stock: More → Stocks and screener → name and NSE symbol. Mark banks and lenders, which are screened separately.
 - Save the Groww page address on each detail screen to make "Open in Groww" go straight there.
 
 ## Fundamentals

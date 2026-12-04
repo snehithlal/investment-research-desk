@@ -1,6 +1,6 @@
 # Handover
 
-4 Dec 2026: added automatic updates (`start.sh` / `stop.sh` with tmux, or `./auto.sh`), All funds, My plan, then the automatic Where to invest screen, a detailed page per fund, and merging of AMFI's duplicate category headings.
+4 Dec 2026: added automatic updates (`start.sh` / `stop.sh` with tmux, or `./auto.sh`), All funds, My plan, then the automatic Where to invest screen, a detailed page per fund, and merging of AMFI's duplicate category headings. Later the same day the app was simplified: three menu screens (My plan, My funds, Find funds) with the rest under More; My plan fills itself in; the six types are optional and multi-select.
 
 ## Goal
 
@@ -8,16 +8,16 @@ A personal, zero-hosting research companion for 3 to 10+ year ideas in Indian st
 
 ## State
 
-Working and covered by automated tests (99): calculations, source parsers against fixtures, sync logic with a fake network, import, backup and restore, encryption, API and request guard. Screens were checked in a headless browser with made-up data, at desktop and phone widths. Expected-range figures were recomputed separately with pandas on made-up data.
+Working and covered by automated tests (104): calculations, source parsers against fixtures, sync logic with a fake network, import, backup and restore, encryption, API and request guard. Screens were checked in a headless browser with made-up data, at desktop and phone widths. Expected-range figures were recomputed separately with pandas on made-up data.
 
-Seen working on the owner's Mac on 4 Dec 2026 (version before Where to invest): AMFI, mfapi and NSE sync, prices and breadth, and the fund history download.
+Seen working on the owner's Mac on 4 Dec 2026 (version before the automatic plan): AMFI, mfapi and NSE sync, prices and breadth, and the fund history download.
 
 ## Not verified yet — check these first
 
 | Item | How to check |
 |---|---|
 | NSE index file columns | Index cards appear on the dashboard |
-| Where to invest on real data | Check that each part lists the right funds, especially the Nifty 50 index and gold parts |
+| Simplified My plan and Find funds on real data | Restart, then check the funds listed for each type and the range card |
 | Fund ISINs resolve to Direct Growth | No `not found` or `maps to` message |
 | Groww export columns | Preview a real holdings file and order history; add aliases in `services/importer.py` |
 | Gemini and Claude calls | Summarise a short public document |

@@ -1,4 +1,4 @@
-"""The "Where to invest" page: scan the funds and split a monthly amount by fixed rules.
+"""The My plan screen: scan the funds and split a monthly amount by fixed rules.
 
 This is arithmetic on past NAVs using the user's own target mix, ranking weights and equity
 split. It is not advice.
@@ -16,20 +16,84 @@ from . import explore
 WINDOW = 5
 DEFAULT_SPLIT = {"nifty": 35, "flexi": 35, "mid": 20, "small": 10}  # % of the equity money; an example
 DEFAULT_MONTHLY = 10000
+CAUTIOUS = 7  # % a year; a deliberately low figure to compare the past against
 
 
 def split_setting(conn) -> Dict[str, float]:
     return db.get_setting(conn, "guide_split") or DEFAULT_SPLIT
 
 
-def shares(targets: Dict[str, float], split: Dict[str, float], horizon: int):
-    """Percent of the monthly money for each slot, with a line for every rule applied."""
+def saved_view(conn) -> dict:
+    """What the person last chose on the screen. Everything has a default, so nothing needs choosing."""
+    saved = db.get_setting(conn, "guide_view") or {}
+    return {"monthly": saved.get("monthly"), "years": saved.get("years", 10), "keep": saved.get("keep", True),
+            "parts": cats.known_parts(saved.get("parts")), "choice": saved.get("choice", {})}
+
+
+def save_view(conn, **changes) -> dict:
+    view = {**saved_view(conn), **changes}
+    db.set_setting(conn, "guide_view", view)
+    return view
+
+
+def _slot(key: str) -> dict:
+    slot = next((s for s in cats.SLOTS if s["key"] == key), None)
+    if not slot:
+        raise ValueError("Unknown part of the plan")
+    return slot
+
+
+def choose(conn, part: str, code: Optional[str]) -> bool:
+    """Use a particular fund in one part of the plan, or go back to the automatic one.
+
+    Returns whether the plan, as set up now, puts money into that part.
+    """
+    slot = _slot(part)
+    view = saved_view(conn)
+    choice, parts = dict(view["choice"]), view["parts"]
+    if code:
+        row = explore.scheme_or_error(conn, code)
+        if not cats.in_slot(slot, row["category"], row["name"]):
+            raise ValueError("That fund does not belong to this part of the plan")
+        choice[part] = code
+        if parts:  # the person has narrowed the plan: make sure the part they just filled is in it
+            parts = cats.known_parts(parts + [part])
+    else:
+        choice.pop(part, None)
+    save_view(conn, choice=choice, parts=parts)
+    return part in shares(db.get_setting(conn, "target_mix"), split_setting(conn), view["years"], parts)[0]
+
+
+def _in_words(items: List[str]) -> str:
+    return " and ".join([", ".join(items[:-1]), items[-1]] if len(items) > 1 else items)
+
+
+def shares(targets: Dict[str, float], split: Dict[str, float], horizon: int, parts=()):
+    """Percent of the monthly money for each part, with a line for every rule applied.
+
+    With nothing ticked the rules decide the parts. Ticked parts are respected, even where
+    the rules would have done otherwise, and share the money in the rules' proportions.
+    """
     equity, debt, gold = (float(targets.get(k, 0)) for k in ("equity_fund", "debt_fund", "metal_fund"))
     base = equity + debt + gold
     if not base:
         equity, debt, gold, base = 60.0, 30.0, 10.0, 100.0
     equity, debt, gold = equity / base * 100, debt / base * 100, gold / base * 100
     notes = ["Your target mix (funds only): equity %.0f%%, debt %.0f%%, gold %.0f%%." % (equity, debt, gold)]
+    parts = cats.known_parts(parts)
+    if parts:
+        inside = sum(split.values()) or 1
+        usual = {k: equity * v / inside for k, v in split.items()}
+        usual.update(debt=debt, gold=gold)
+        weight = {k: usual.get(k, 0) for k in parts}
+        names = _in_words([_slot(k)["label"] for k in parts])
+        if all(weight.values()):
+            notes.append("You ticked %s. The money is divided between them in the same proportions as your rules." % names)
+        else:
+            weight = {k: 1 for k in parts}  # something ticked has no share in the rules
+            notes.append("You ticked %s. Your rules give one of these nothing, so the money is divided equally." % names)
+        total = sum(weight.values())
+        return {k: v / total * 100 for k, v in weight.items()}, notes
     inside = dict(split)
     if horizon < 3:
         equity, gold, debt = 0.0, 0.0, 100.0
@@ -49,6 +113,19 @@ def shares(targets: Dict[str, float], split: Dict[str, float], horizon: int):
     if gold:
         out["gold"] = gold
     return out, notes
+
+
+def cautions(parts, horizon: int) -> List[str]:
+    """Plain warnings about what the person ticked."""
+    parts = cats.known_parts(parts)
+    out = []
+    if horizon < 5 and any(_slot(k)["class"] == "equity_fund" for k in parts):
+        out.append("You ticked share funds for under 5 years. They can fall sharply and may not recover in time.")
+    if horizon < 3 and "gold" in parts:
+        out.append("You ticked gold for under 3 years. Its price can fall and stay low for years.")
+    if len(parts) == 1 and parts[0] in ("mid", "small", "gold"):
+        out.append("All of the money goes into %s. It has had long falling or flat periods." % _slot(parts[0])["label"].lower())
+    return out
 
 
 def amounts(percent: Dict[str, float], monthly: float) -> Dict[str, float]:
@@ -93,11 +170,27 @@ def _ranking(conn, cache: dict, slot: Optional[dict], category: str) -> dict:
     return cache[key]
 
 
-def build(conn, monthly: Optional[float], horizon: int, keep: bool) -> dict:
+def _usable(conn, slot: dict, result: dict) -> List[dict]:
+    """The ranked funds that may be picked automatically."""
+    if "max_day_move" not in slot or result["pending"]:
+        return result["ranked"]
+    return [r for r in result["ranked"]
+            if calc.biggest_day_move(calc.last_years(explore.history(conn, r["code"]), WINDOW)) <= slot["max_day_move"]]
+
+
+def build(conn, monthly: Optional[float] = None, horizon: Optional[int] = None, keep: Optional[bool] = None,
+          parts: Optional[List[str]] = None) -> dict:
+    """The plan. Anything not given comes from what was last chosen on the screen."""
+    view = saved_view(conn)
+    horizon = view["years"] if horizon is None else horizon
+    keep = view["keep"] if keep is None else keep
+    parts = view["parts"] if parts is None else cats.known_parts(parts)
+    choice = view["choice"]
     mine = active_funds(conn)
     running = sum(f["sip"] for f in mine)
-    monthly = monthly if monthly is not None else (running or DEFAULT_MONTHLY)
-    percent, notes = shares(db.get_setting(conn, "target_mix"), split_setting(conn), horizon)
+    if monthly is None:
+        monthly = view["monthly"] if view["monthly"] is not None else (running or DEFAULT_MONTHLY)
+    percent, notes = shares(db.get_setting(conn, "target_mix"), split_setting(conn), horizon, parts)
     money = amounts(percent, monthly)
     cache: dict = {}
     waiting: List[str] = []
@@ -126,19 +219,25 @@ def build(conn, monthly: Optional[float], horizon: int, keep: bool) -> dict:
         result = _ranking(conn, cache, slot, slot["category"])
         waiting += result["waiting"]
         ranked = result["ranked"]
-        usable = ranked
-        if "max_day_move" in slot and not result["pending"]:
-            usable = [r for r in ranked if calc.biggest_day_move(calc.last_years(explore.history(conn, r["code"]), WINDOW))
-                      <= slot["max_day_move"]]
+        usable = _usable(conn, slot, result)
         skipped = len(ranked) - len(usable)
         held = [r for r in usable if any(f["code"] == r["code"] for f in mine)]
-        item = {"key": slot["key"], "label": slot["label"], "monthly": money[slot["key"]], "percent": percent[slot["key"]],
-                "pending": result["pending"], "total": result["total"], "compared": len(ranked),
-                "typical": result["typical"], "pick": None, "reason": None, "top": [], "yours": None, "skipped": skipped}
-        if usable and not result["pending"]:
-            best_held = held[0] if held else None
-            if keep and best_held and best_held["rank"] <= ceil(len(ranked) / 3):
-                pick = best_held
+        item = {"key": slot["key"], "label": slot["label"], "about": slot["about"], "monthly": money[slot["key"]],
+                "percent": percent[slot["key"]], "pending": result["pending"], "total": result["total"],
+                "compared": len(ranked), "typical": result["typical"], "pick": None, "reason": None, "options": [], "yours": None,
+                "chosen": False, "skipped": skipped}
+        pick = None
+        wanted = choice.get(slot["key"])
+        if wanted:
+            pick = next((r for r in ranked + result["others"] if r["code"] == wanted), None)
+        if pick:
+            item["chosen"] = True
+            item["reason"] = "Your choice. " + (
+                "Ranks %d of %d on your weights." % (pick["rank"], len(ranked)) if pick.get("rank") and not result["pending"]
+                else "Not ranked: %s." % pick["why"].lower() if pick.get("why") else "Its rank appears once the data is complete.")
+        elif usable and not result["pending"] and not wanted_is_pending(wanted, result):
+            if keep and held and held[0]["rank"] <= ceil(len(ranked) / 3):
+                pick = held[0]
                 item["reason"] = "You already pay into it, and it ranks %d of %d (top third)." % (pick["rank"], len(ranked))
             else:
                 pick = usable[0]
@@ -146,22 +245,47 @@ def build(conn, monthly: Optional[float], horizon: int, keep: bool) -> dict:
             if skipped:
                 item["reason"] += " %d fund%s with a one-day move over %g%% left out." % (
                     skipped, "" if skipped == 1 else "s", slot["max_day_move"])
+        if pick:
             item["pick"] = _brief(pick)
-            item["top"] = [_brief(r) for r in usable[:5]]
-            if best_held and best_held["code"] != pick["code"]:
-                item["yours"] = _brief(best_held)
+            if held and held[0]["code"] != pick["code"]:
+                item["yours"] = _brief(held[0])
+        if not result["pending"]:
+            shown = {r["code"]: r for r in usable[:5] + held + ([pick] if pick else [])}
+            item["options"] = [{**_brief(r), "yours": any(f["code"] == r["code"] for f in mine)}
+                               for r in sorted(shown.values(), key=lambda r: r.get("rank") or 10 ** 6)]
         slots.append(item)
 
-    chosen = {s["pick"]["code"]: s["monthly"] for s in slots if s["pick"]}
-    complete = bool(slots) and len(chosen) == len(slots)
+    complete = bool(slots) and all(s["pick"] for s in slots)
     return {
-        "monthly": monthly, "running": running, "horizon": horizon, "keep": keep, "window": WINDOW,
-        "slots": slots, "active": mine, "notes": notes, "split": split_setting(conn),
+        "monthly": monthly, "running": running, "horizon": horizon, "keep": keep, "window": WINDOW, "parts": parts,
+        "types": [{"key": s["key"], "label": s["label"], "about": s["about"]} for s in cats.SLOTS],
+        "slots": slots, "active": mine, "notes": notes, "cautions": cautions(parts, horizon),
+        "split": split_setting(conn),
         "changes": changes(mine, slots) if complete else [],
-        "mix": mix_outlook(conn, chosen, horizon) if complete else None,
+        "mix": mix_outlook(conn, [(s["pick"], s["monthly"], _usable(conn, _slot(s["key"]), _ranking(conn, cache, _slot(s["key"]), _slot(s["key"])["category"]))) for s in slots], horizon) if complete else None,
         "waiting": sorted(set(waiting)), "complete": complete,
         "listed": conn.execute("SELECT COUNT(*) FROM scheme").fetchone()[0],
     }
+
+
+def wanted_is_pending(code: Optional[str], result: dict) -> bool:
+    """A chosen fund still being downloaded: wait for it rather than show another."""
+    return bool(code) and code in result["waiting"]
+
+
+def leaders(conn, parts) -> List[dict]:
+    """The leading funds of each part (all parts if none is ticked), for looking around."""
+    parts = cats.known_parts(parts)
+    cache: dict = {}
+    out = []
+    for slot in cats.SLOTS:
+        if parts and slot["key"] not in parts:
+            continue
+        result = _ranking(conn, cache, slot, slot["category"])
+        usable = [] if result["pending"] else _usable(conn, slot, result)
+        out.append({"key": slot["key"], "label": slot["label"], "about": slot["about"], "pending": result["pending"],
+                    "total": result["total"], "compared": len(result["ranked"]), "top": [_brief(r) for r in usable[:3]]})
+    return out
 
 
 def changes(mine: List[dict], slots: List[dict]) -> List[dict]:
@@ -176,29 +300,53 @@ def changes(mine: List[dict], slots: List[dict]) -> List[dict]:
     for row in rows.values():
         gap = row["rules"] - row["now"]
         row["change"] = gap
-        row["label"] = ("Same" if not gap else "New" if not row["now"] else "Not in this split" if not row["rules"]
+        row["label"] = ("Same" if not gap else "New" if not row["now"] else "Not in this plan" if not row["rules"]
                         else "More" if gap > 0 else "Less")
     return sorted(rows.values(), key=lambda r: (-r["rules"], -r["now"]))
 
 
-def mix_outlook(conn, chosen: Dict[str, float], horizon: int) -> Optional[dict]:
-    """Past range of the whole split, and what the monthly money would become at those rates."""
-    histories = {code: explore.history(conn, code) for code in chosen}
-    series = calc.blended_index(histories, chosen)
+def mix_outlook(conn, picks: List[tuple], horizon: int) -> Optional[dict]:
+    """Past range of the whole plan, and what the monthly money would become at those rates.
+
+    picks: (chosen fund, money a month, ranked funds of that part). A young fund would leave
+    only a short, flattering stretch of shared history, so for the range alone an older fund
+    of the same part stands in for it. If that is still too short, no range is shown.
+    """
+    needed = min(max(horizon, 1), 7) + 3
+    histories: Dict[str, list] = {}
+    chosen: Dict[str, float] = {}
+    longer: Dict[str, float] = {}
+    stand_ins = []
+    for pick, money, ranked in picks:
+        code = use = pick["code"]
+        histories[code] = explore.history(conn, code)
+        chosen[code] = chosen.get(code, 0) + money
+        if calc.history_years(histories[code]) < needed:
+            for other in ranked:
+                series = explore.history(conn, other["code"])
+                if calc.history_years(series) >= needed:
+                    use, histories[other["code"]] = other["code"], series
+                    stand_ins.append({"for": pick["name"], "used": other["name"]})
+                    break
+        longer[use] = longer.get(use, 0) + money
+    series = calc.blended_index(histories, longer)
     if not series:
         return None
-    found = calc.past_range(series, horizon)
-    if not found:
-        return {"range": None, "years_shared": round(calc.history_years(series), 1)}
     monthly = sum(chosen.values())
-    return {"range": found, "years_shared": round(calc.history_years(series), 1),
-            "outcome": calc.outcome(found, 0, monthly, horizon),
+    found = calc.past_range(series, horizon)
+    if found and found["basis_years"] < min(max(horizon, 1), 5):
+        found = None
+    return {"range": found, "years_shared": round(calc.history_years(series), 1), "stand_ins": stand_ins if found else [],
+            "outcome": calc.outcome(found, 0, monthly, horizon) if found else None,
+            "cautious": {"rate": CAUTIOUS, "put_in": monthly * 12 * horizon,
+                         "value": calc.future_value(0, monthly, CAUTIOUS, horizon)},
             "worst_fall": calc.max_drawdown([v for _, v in calc.last_years(series, 10)]),
             "backtest": calc.sip_backtest(histories, chosen, min(max(horizon, 1), 10))}
 
 
-def waiting_codes(conn, horizon: int = 10) -> List[str]:
-    return build(conn, None, horizon, True)["waiting"]
+def waiting_codes(conn) -> List[str]:
+    """Everything any version of the plan could need."""
+    return build(conn, monthly=DEFAULT_MONTHLY, horizon=10, parts=[s["key"] for s in cats.SLOTS])["waiting"]
 
 
 def category_line(conn, row: dict, years: int = WINDOW) -> Optional[dict]:
@@ -233,7 +381,8 @@ def fund_outlook(conn, code: str, lump: float, monthly: float, horizon: int) -> 
     result = _ranking(conn, {}, slot, row["category"])
     mine = next((r for r in result["ranked"] if r["code"] == code), None)
     return {
-        "available": True, "range": found,
+        "available": True, "range": found, "part": {"key": slot["key"], "label": slot["label"]} if slot else None,
+        "chosen": bool(slot) and saved_view(conn)["choice"].get(slot["key"]) == code,
         "outcome": calc.outcome(found, lump, monthly, horizon) if found else None,
         "calendar": calc.calendar_returns(series)[-12:],
         "rolling": {str(y): calc.rolling_series(series, y) for y in (1, 3, 5)},

@@ -11,7 +11,7 @@ import threading
 import time
 from datetime import date, timedelta
 from statistics import median
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence
 
 from .. import calc, categories as cats, config, db
 from ..sources import amfi, http, mfapi
@@ -108,9 +108,13 @@ def _filter(category: str, query: str):
     return (" WHERE " + " AND ".join(clauses)) if clauses else "", tuple(params)
 
 
-def search(conn, query: str, category: str = "", limit: int = 40) -> List[dict]:
+def search(conn, query: str, category: str = "", limit: int = 40, parts: Sequence[str] = ()) -> List[dict]:
     where, params = _filter(category, query)
-    return db.rows(conn, "SELECT * FROM scheme%s ORDER BY name LIMIT %d" % (where, limit), params)
+    wanted = [s for s in cats.SLOTS if s["key"] in parts]
+    if not wanted:
+        return db.rows(conn, "SELECT * FROM scheme%s ORDER BY name LIMIT %d" % (where, limit), params)
+    found = db.rows(conn, "SELECT * FROM scheme%s ORDER BY name" % where, params)
+    return [r for r in found if any(cats.in_family(s, r["category"], r["name"]) for s in wanted)][:limit]
 
 
 def history(conn, code: str) -> list:
@@ -213,7 +217,7 @@ def stale_codes(conn) -> List[str]:
     tracked = {r["isin"] for r in db.rows(conn, "SELECT isin FROM instrument WHERE kind = 'mf' AND isin IS NOT NULL")}
 
     def order(row: dict) -> int:
-        """Your funds first, then what the Where to invest page needs, then the rest."""
+        """Your funds first, then what My plan needs, then the rest."""
         if row["isin"] in tracked:
             return -2
         if cats.slot_of(row["category"], row["name"]):
@@ -445,7 +449,7 @@ def evaluate_plan(conn, items: List[dict], horizon: int, start: float, rates) ->
 
 
 def track(conn, items: List[dict]) -> dict:
-    """Add plan funds to 'Your funds' and save their monthly amounts as the planned SIP."""
+    """Add funds from your own mix to 'My funds' and save their monthly amounts as the planned SIP."""
     added = 0
     for item in items:
         row = scheme_or_error(conn, item["code"])

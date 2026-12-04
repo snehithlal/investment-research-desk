@@ -6,6 +6,18 @@ nav{flex:1 0 210px;max-width:100%;background:var(--side);padding:24px 14px;displ
 nav a{color:var(--text);text-decoration:none;padding:11px 12px;border-radius:8px}
 nav a[aria-current=page]{background:#1c2123;color:var(--green);font-weight:600}
 nav p{padding:12px}
+nav summary{padding:11px 12px;border-radius:8px;color:var(--muted);font-weight:400}
+nav details a{display:block;padding:8px 12px 8px 24px}
+.part{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;padding:14px 0;border-top:1px solid var(--line)}
+.part-main{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.part-side{display:flex;flex-direction:column;gap:6px;align-items:flex-end;text-align:right;margin-left:auto}
+.part-name{font-size:16px;font-weight:600}.part-name div{display:inline}.part.total{font-size:16px}
+.swap{flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap}.swap select{max-width:100%}
+.stack-small{display:flex;flex-direction:column;gap:8px}
+button.type{font-weight:500;border-radius:99px}
+button.link{border:0;color:var(--green);text-decoration:underline}
+.part-main .chip{margin-left:8px}
+@media(max-width:860px){nav{flex-direction:row;flex-wrap:wrap;align-items:center;padding:12px}.brand{flex-basis:100%;padding-bottom:4px}nav p{display:none}nav details[open]{flex-basis:100%}}
 main{flex:999 1 640px;min-width:0;padding:28px;display:flex;flex-direction:column;gap:16px;outline:0}
 h1{margin:0;font-size:28px}h2{margin:0;font-size:16px}
 a{color:var(--green)}

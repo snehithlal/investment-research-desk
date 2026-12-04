@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import calc, config, db
+from . import calc, categories, config, db
 from .sources import http
 from .services import autopilot, backup, explore, guide, importer, portfolio, screener, summarizer, sync
 from .services.seed import upsert_instrument
@@ -484,9 +484,9 @@ def explore_refresh():
 
 
 @app.get("/api/explore/search")
-def explore_search(q: str = "", category: str = ""):
+def explore_search(q: str = "", category: str = "", types: str = ""):
     with db.session() as conn:
-        return explore.search(conn, q[:80], category[:120])
+        return explore.search(conn, q[:80], category[:120], parts=types.split(","))
 
 
 @app.post("/api/explore/load")
@@ -558,12 +558,47 @@ def explore_track(body: Basket):
         return explore.track(conn, [i.model_dump() for i in body.items])
 
 
+class View(BaseModel):
+    monthly: Optional[float] = Field(None, ge=0, le=1e9)
+    years: int = Field(10, ge=1, le=40)
+    keep: bool = True
+    types: List[str] = Field(default_factory=list, max_length=12)
+
+
+class Choice(BaseModel):
+    part: str = Field(max_length=20)
+    code: Optional[str] = Field(None, max_length=20)
+
+
 @app.get("/api/guide")
-def get_guide(monthly: Optional[float] = None, years: int = 10, keep: bool = True):
-    if not (1 <= years <= 40 and (monthly is None or 0 <= monthly <= 1e9)):
+def get_guide(monthly: Optional[float] = None, years: Optional[int] = None, keep: Optional[bool] = None,
+              types: Optional[str] = None):
+    """The plan. Without parameters it uses what was last saved, so the page needs no input."""
+    if not ((years is None or 1 <= years <= 40) and (monthly is None or 0 <= monthly <= 1e9)):
         raise ValueError("Values are out of range")
     with db.session() as conn:
-        return guide.build(conn, monthly, years, keep)
+        return guide.build(conn, monthly, years, keep, None if types is None else types.split(","))
+
+
+@app.put("/api/guide/view")
+def save_guide_view(body: View):
+    with db.session() as conn:
+        guide.save_view(conn, monthly=body.monthly, years=body.years, keep=body.keep,
+                        parts=categories.known_parts(body.types))
+    return {"ok": True}
+
+
+@app.put("/api/guide/choice")
+def save_choice(body: Choice):
+    with db.session() as conn:
+        return {"ok": True, "in_plan": guide.choose(conn, body.part, body.code)}
+
+
+@app.get("/api/guide/leaders")
+def get_leaders(types: str = ""):
+    with db.session() as conn:
+        return {"types": [{"key": s["key"], "label": s["label"], "about": s["about"]} for s in categories.SLOTS],
+                "parts": guide.leaders(conn, types.split(","))}
 
 
 @app.post("/api/guide/load")

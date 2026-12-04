@@ -89,6 +89,11 @@ def test_shares_follow_target_mix_and_horizon_rules():
     long, _ = guide.shares(targets, guide.DEFAULT_SPLIT, 10)
     assert long["debt"] == pytest.approx(25) and long["gold"] == pytest.approx(12.5)
     assert long["nifty"] == pytest.approx(62.5 * 0.35) and sum(long.values()) == pytest.approx(100)
+    ticked, _ = guide.shares(targets, guide.DEFAULT_SPLIT, 10, ["small", "nifty", "nonsense"])
+    assert list(ticked) == ["nifty", "small"] and ticked["nifty"] / ticked["small"] == pytest.approx(3.5)
+    assert guide.shares(targets, guide.DEFAULT_SPLIT, 2, ["flexi"])[0] == {"flexi": 100.0}  # a tick wins over the rules
+    equal, notes = guide.shares({"equity_fund": 100}, guide.DEFAULT_SPLIT, 10, ["flexi", "debt"])
+    assert equal == {"flexi": 50.0, "debt": 50.0} and "equally" in notes[-1]
     medium, _ = guide.shares(targets, guide.DEFAULT_SPLIT, 4)
     assert "mid" not in medium and "small" not in medium and medium["nifty"] + medium["flexi"] == pytest.approx(40)
     assert sum(medium.values()) == pytest.approx(100)
@@ -123,7 +128,7 @@ def test_running_sip_is_kept_when_it_ranks_high_enough(market):
     assert mid["pick"]["code"] == "20" and mid["yours"]["code"] == "21" and mid["yours"]["rank"] == 2
     standing = {f["name"]: f["standing"] for f in page["active"]}
     assert standing["My weaker mid"]["rank"] == 2 and standing["My weaker mid"]["of"] == 2
-    assert {c["name"]: c["label"] for c in page["changes"]}["My weaker mid"] == "Not in this split"
+    assert {c["name"]: c["label"] for c in page["changes"]}["My weaker mid"] == "Not in this plan"
     assert all(s["reason"].startswith("Ranks 1") for s in strict["slots"])
 
 
@@ -224,3 +229,72 @@ def test_growth_option_spellings(plan, option, isins, expected):
 def test_an_upgrade_asks_for_the_list_once(market):
     with db.session() as conn:
         assert explore.needs_new_list(conn) is True and explore.needs_new_list(conn) is False
+
+
+def _client():
+    return TestClient(app, base_url="http://127.0.0.1", headers={"X-Research-Desk": "1"})
+
+
+def test_the_plan_needs_no_input_and_remembers_optional_choices(market):
+    client = _client()
+    first = client.get("/api/guide").json()
+    assert first["complete"] and first["parts"] == [] and first["horizon"] == 10
+    assert [t["label"] for t in first["types"]] == ["Large cap", "Flexi cap", "Mid cap", "Small cap", "Debt", "Gold"]
+    assert client.put("/api/guide/view", json={"monthly": 12000, "years": 3, "types": ["gold", "small", "junk"]}).status_code == 200
+    page = client.get("/api/guide").json()
+    assert page["parts"] == ["small", "gold"] and [s["key"] for s in page["slots"]] == ["small", "gold"]
+    assert page["monthly"] == 12000 == sum(s["monthly"] for s in page["slots"])
+    assert any("under 5 years" in c for c in page["cautions"])
+    client.put("/api/guide/view", json={"types": []})
+    back = client.get("/api/guide").json()
+    assert back["parts"] == [] and back["cautions"] == [] and back["monthly"] == guide.DEFAULT_MONTHLY
+
+
+def test_a_fund_can_be_swapped_without_searching(market):
+    client = _client()
+    flexi = next(s for s in client.get("/api/guide").json()["slots"] if s["key"] == "flexi")
+    assert [o["code"] for o in flexi["options"]] == ["10", "11", "12"] and not flexi["chosen"]
+    assert client.put("/api/guide/choice", json={"part": "flexi", "code": "12"}).status_code == 200
+    flexi = next(s for s in client.get("/api/guide").json()["slots"] if s["key"] == "flexi")
+    assert flexi["chosen"] and flexi["pick"]["code"] == "12" and flexi["reason"] == "Your choice. Ranks 3 of 3 on your weights."
+    assert client.get("/api/explore/fund/12/outlook").json()["chosen"] is True
+    assert client.put("/api/guide/choice", json={"part": "flexi", "code": "20"}).status_code == 400  # a mid cap fund
+    assert client.put("/api/guide/choice", json={"part": "nope", "code": None}).status_code == 400
+    client.put("/api/guide/choice", json={"part": "flexi", "code": None})
+    flexi = next(s for s in client.get("/api/guide").json()["slots"] if s["key"] == "flexi")
+    assert not flexi["chosen"] and flexi["pick"]["code"] == "10"
+
+
+def test_choosing_a_fund_adds_its_type_to_a_ticked_plan(market):
+    with db.session() as conn:
+        guide.save_view(conn, parts=["gold"])
+        guide.choose(conn, "mid", "21")
+        page = guide.build(conn)
+    assert page["parts"] == ["mid", "gold"] and page["slots"][0]["pick"]["code"] == "21"
+
+
+def test_find_funds_search_and_leaders_take_optional_types(market):
+    client = _client()
+    names = lambda q: sorted(f["name"] for f in client.get("/api/explore/search?" + q).json())
+    assert len(names("q=Alpha")) == 6
+    assert names("q=Alpha&types=small,gold") == ["Alpha Gold Fund", "Alpha Small Cap Fund"]
+    everything = client.get("/api/guide/leaders").json()
+    assert [p["key"] for p in everything["parts"]] == ["nifty", "flexi", "mid", "small", "debt", "gold"]
+    some = client.get("/api/guide/leaders?types=mid").json()["parts"]
+    assert [f["code"] for f in some[0]["top"]] == ["20", "21"] and len(some) == 1
+    assert categories.in_family(categories.SLOTS[0], "Equity - Large Cap", "Any Large Cap Fund")
+    assert not categories.in_family(categories.SLOTS[0], "Equity - Large & Mid Cap", "Any Large & Mid Cap Fund")
+
+
+def test_a_young_fund_does_not_make_the_plan_range_rosy(market):
+    with db.session() as conn:
+        cut = (TODAY - timedelta(days=int(4.2 * 365.25))).isoformat()
+        conn.execute("DELETE FROM scheme_nav WHERE code = '30' AND date < ?", (cut,))
+        guide.choose(conn, "small", "30")
+        page = guide.build(conn, 30000, 10, True)
+        assert page["mix"]["stand_ins"] == [{"for": "Alpha Small Cap Fund", "used": "Beta Small Cap Fund"}] \
+            or page["mix"]["range"] is None
+        conn.execute("DELETE FROM scheme_nav WHERE code = '31' AND date < ?", (cut,))
+        short = guide.build(conn, 30000, 10, True)["mix"]
+    assert short["range"] is None and short["outcome"] is None and short["cautious"]["rate"] == 7
+    assert short["cautious"]["put_in"] == 3600000 and short["cautious"]["value"] > 3600000

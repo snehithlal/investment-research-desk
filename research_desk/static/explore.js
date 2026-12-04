@@ -1,5 +1,5 @@
 "use strict";
-// All funds, one fund, and the plan. Rankings and checks are arithmetic, not advice.
+// All categories, one fund, and your own mix. Rankings and checks are arithmetic, not advice.
 
 const WEIGHT_LABELS = { rolling_median: "Typical 3-year return", rolling_worst: "Weakest 3-year stretch", window_return: "Return over the period", worst_fall: "Smaller worst fall", volatility: "Steadier (low swings)" };
 const CLASS_LABELS = { equity_fund: "Equity", hybrid: "Hybrid", debt_fund: "Debt", metal_fund: "Gold and silver" };
@@ -11,13 +11,13 @@ const planStatusChip = (s) => (s.plan_status === "unstated" ? h("span", { class:
 
 async function toggleBasket(code, done) {
   const items = (await api("/api/explore/basket")).map((b) => ({ code: b.code, monthly: b.monthly }));
-  if (items.some((i) => i.code === code)) { toast("Already in your plan"); return; }
+  if (items.some((i) => i.code === code)) { toast("Already in your mix"); return; }
   items.push({ code, monthly: 5000 });
   await api("/api/explore/basket", { method: "PUT", json: { items } });
-  toast("Added to your plan with ₹5,000 a month. Change it under My plan.");
+  toast("Added to your mix with ₹5,000 a month. See More, then Try your own mix.");
   if (done) done();
 }
-const addButton = (code) => h("button", { type: "button", onclick: attempt(() => toggleBasket(code)) }, "Add to plan");
+const addButton = (code) => h("button", { type: "button", onclick: attempt(() => toggleBasket(code)) }, "Add to mix");
 const fundLink = (s) => h("div", {}, h("a", { href: "#/scheme/" + s.code }, s.name), h("div", { class: "muted small" }, s.fund_house || ""), planStatusChip(s));
 
 const STEP_LABELS = { fund_nav_latest: "today's fund NAVs", fund_nav_history: "history for your funds", explorer_returns: "returns for all funds", index_closes: "market index files", stock_prices: "stock price files", market_breadth: "market breadth" };
@@ -65,7 +65,7 @@ async function waitForDownload(box, then) {
 
 async function explorer() {
   const info = await api("/api/explore/categories");
-  const head = [h("h1", {}, "All funds"), h("p", { class: "muted" }, "Every open-ended Direct Growth fund in the AMFI list. Rankings follow the weights you set and use past NAVs only. They are not recommendations, and past returns do not predict future ones.")];
+  const head = [h("h1", {}, "All categories"), h("p", { class: "muted" }, "Every open-ended Direct Growth fund in the AMFI list. Rankings follow the weights you set and use past NAVs only. They are not recommendations, and past returns do not predict future ones.")];
   if (!info.total) {
     const get = attempt(async () => { await api("/api/explore/refresh", { method: "POST" }); route(); });
     if (!tried.has("catalogue")) { tried.add("catalogue"); setTimeout(get, 0); }
@@ -141,9 +141,9 @@ async function explorer() {
 
 async function schemeDetail(code) {
   const f = await api("/api/explore/fund/" + code);
-  const updating = h("div", {});
+  const updating = h("div", {}), planSpot = h("span", {});
   const top = [h("h1", {}, f.name), h("div", { class: "muted" }, [f.fund_house, f.category, "ISIN " + (f.isin || "—")].filter(Boolean).join(" · ")), planStatusChip(f),
-    h("div", { class: "row" }, h("button", { class: "primary", onclick: attempt(() => toggleBasket(f.code)) }, "Add to plan"), growwButton({ kind: "mf" }), h("a", { class: "button", href: "#/explore" }, "Back to all funds"), f.outdated ? h("button", { type: "button", onclick: attempt(async () => { await api("/api/explore/load", { method: "POST", json: { codes: [f.code] } }); await waitForDownload(updating, route); }) }, "Update returns") : null, f.tracked_id ? h("a", { class: "button", href: "#/fund/" + f.tracked_id }, "In your funds") : null)];
+    h("div", { class: "row" }, planSpot, growwButton({ kind: "mf" }), h("a", { class: "button", href: "#/find" }, "Back to find funds"), f.outdated ? h("button", { type: "button", onclick: attempt(async () => { await api("/api/explore/load", { method: "POST", json: { codes: [f.code] } }); await waitForDownload(updating, route); }) }, "Update returns") : null, f.tracked_id ? h("a", { class: "button", href: "#/fund/" + f.tracked_id }, "In your funds") : null)];
   top.push(updating);
   if (!f.series.length) {
     const progress = h("div", {});
@@ -153,7 +153,7 @@ async function schemeDetail(code) {
     return top.concat(card("Getting return history", h("p", {}, "It downloads by itself."), h("div", {}, h("button", { type: "button", onclick: load }, "Try again")), progress));
   }
   const m = f.metrics["5"];
-  top.push(h("div", { class: "grid" }, stat("Latest NAV", price(f.nav), f.nav_date), stat("1 year", pct(m.y1), "return"), stat("3 years", pct(m.y3), "a year"), stat("5 years", pct(m.y5), "a year")), ...outlookSection(f.code));
+  top.push(h("div", { class: "grid" }, stat("Latest NAV", price(f.nav), f.nav_date), stat("1 year", pct(m.y1), "return"), stat("3 years", pct(m.y3), "a year"), stat("5 years", pct(m.y5), "a year")), ...outlookSection(f.code, planSpot));
   let peak = 0;
   const fall = f.series.map(([d, v]) => { peak = Math.max(peak, v); return [d, +((v / peak - 1) * 100).toFixed(2)]; });
   const zoom = { dataZoom: [{ type: "inside" }, { type: "slider" }], grid: { left: 8, right: 12, top: 30, bottom: 48, containLabel: true } };
@@ -164,10 +164,10 @@ async function schemeDetail(code) {
     card("Fall from previous peak, %", lineChart([{ name: "Drawdown", data: fall, area: true }], "short", { color: ["#ffa47f"] })));
 }
 
-async function buildPlan() {
+async function buildMix() {
   const list = await api("/api/explore/basket");
-  const head = [h("h1", {}, "My plan"), h("p", { class: "muted" }, "Choose funds and monthly amounts. See what that mix did in the past, what it could grow to at rates you assume, and where it breaks simple rules. This is not advice.")];
-  if (!list.length) return head.concat(card(null, empty("Your plan is empty."), h("div", {}, h("a", { class: "button primary", href: "#/explore" }, "Choose funds"))));
+  const head = [h("h1", {}, "Try your own mix"), h("p", { class: "muted" }, "Optional. Put together any funds and amounts yourself, then see what that mix did in the past and what it could grow to at rates you assume. My plan does not need this. This is not advice.")];
+  if (!list.length) return head.concat(card(null, empty("Nothing added yet."), h("div", {}, h("a", { class: "button primary", href: "#/explore" }, "Choose funds"))));
   const amounts = list.map((f) => ({ f, input: h("input", { type: "number", min: 0, step: 500, value: f.monthly, "aria-label": "Monthly amount for " + f.name }) }));
   const horizon = h("input", { type: "number", min: 1, max: 40, value: 10 }), lump = h("input", { type: "number", min: 0, step: 10000, value: 0 });
   const rates = [7, 10, 13].map((r) => h("input", { type: "number", step: 0.5, value: r, class: "tiny" }));
@@ -181,7 +181,7 @@ async function buildPlan() {
     const d = await api("/api/explore/plan", { method: "POST", json: { items: items(), horizon: +horizon.value || 10, start: +lump.value || 0, low: +rates[0].value, mid: +rates[1].value, high: +rates[2].value } });
     const out = [];
     if (!d.monthly) { results.replaceChildren(card(null, empty("Enter a monthly amount for at least one fund."))); disposeCharts(); return; }
-    out.push(card("Checks on this plan", d.checks.length ? d.checks.map((c) => h("div", { class: c.level === "warn" ? "alert" : "note" }, c.text)) : empty("None of the built-in checks were triggered. That does not make a plan suitable for you.")));
+    out.push(card("Checks on this mix", d.checks.length ? d.checks.map((c) => h("div", { class: c.level === "warn" ? "alert" : "note" }, c.text)) : empty("None of the built-in checks were triggered. That does not make a plan suitable for you.")));
     if (d.missing.length) {
       const codes = items().map((i) => i.code), key = "plan|" + codes.join(","), first = !tried.has(key);
       const get = attempt(async () => {
@@ -215,10 +215,10 @@ async function buildPlan() {
 
   const remove = (code) => attempt(async () => { await api("/api/explore/basket", { method: "PUT", json: { items: items().filter((i) => i.code !== code) } }); route(); });
   const page = head.concat(
-    card("Your funds in this plan", table(["Fund", "Category", "Monthly ₹", ""], amounts.map((a) => [fundLink(a.f), shortCategory(a.f.category), a.input, h("button", { type: "button", onclick: remove(a.f.code) }, "Remove")])), total,
-      h("form", { class: "row", onsubmit: run }, field("Years until you need it", horizon), field("Starting lump sum ₹ (future only)", lump), field("Weak %", rates[0]), field("Middle %", rates[1]), field("Strong %", rates[2]), h("button", { class: "primary", type: "submit" }, "Check this plan")),
+    card("Funds in this mix", table(["Fund", "Category", "Monthly ₹", ""], amounts.map((a) => [fundLink(a.f), shortCategory(a.f.category), a.input, h("button", { type: "button", onclick: remove(a.f.code) }, "Remove")])), total,
+      h("form", { class: "row", onsubmit: run }, field("Years until you need it", horizon), field("Starting lump sum ₹ (future only)", lump), field("Weak %", rates[0]), field("Middle %", rates[1]), field("Strong %", rates[2]), h("button", { class: "primary", type: "submit" }, "Check this mix")),
       h("div", { class: "row" }, h("a", { class: "button", href: "#/explore" }, "Add more funds"), h("button", { type: "button", onclick: attempt(async () => {
-        if (!confirm("Add these funds to Your funds and save the amounts as planned SIPs? Nothing changes on Groww.")) return;
+        if (!confirm("Add these funds to My funds and save the amounts as planned SIPs? Nothing changes on Groww.")) return;
         const r = await api("/api/explore/track", { method: "POST", json: { items: items() } });
         toast(r.added + " added, " + r.updated + " already tracked. See SIP table.");
       }) }, "Save to my funds")), progress),

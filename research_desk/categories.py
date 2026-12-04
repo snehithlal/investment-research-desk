@@ -1,4 +1,4 @@
-"""One name per fund category, and the slots the "Where to invest" page fills.
+"""One name per fund category, and the six simple types My plan fills.
 
 AMFI's file currently uses two sets of headings for the same categories (for example
 "Equity Scheme - Flexi Cap Fund" and "Equity Schemes - Flexi Cap Fund"), so funds that
@@ -68,16 +68,23 @@ def canonical(raw: str, name: str) -> str:
     return raw
 
 
-# The places new money can go on the "Where to invest" page.
+# The parts new money can go into on the My plan screen. Their short labels are also the
+# optional, multi-select types a person can tick.
 SLOTS = (
-    {"key": "nifty", "label": "Nifty 50 index", "class": "equity_fund", "category": "Index - Equity index funds",
+    {"key": "nifty", "label": "Large cap", "about": "Nifty 50 index funds: the 50 biggest companies",
+     "family": ('Equity - Large Cap',), "class": "equity_fund", "category": "Index - Equity index funds",
      "include": r"nifty ?50 (index|plan)|sbi nifty index fund", "exclude": r"equal|arbitrage|elss|tax saver"},
-    {"key": "flexi", "label": "Flexi cap", "class": "equity_fund", "category": "Equity - Flexi Cap"},
-    {"key": "mid", "label": "Mid cap", "class": "equity_fund", "category": "Equity - Mid Cap"},
-    {"key": "small", "label": "Small cap", "class": "equity_fund", "category": "Equity - Small Cap"},
-    {"key": "debt", "label": "Short duration debt", "class": "debt_fund", "category": "Debt - Short Duration",
+    {"key": "flexi", "label": "Flexi cap", "about": "The fund manager picks companies of any size",
+     "family": ('Equity - Flexi Cap',), "class": "equity_fund", "category": "Equity - Flexi Cap"},
+    {"key": "mid", "label": "Mid cap", "about": "Mid-size companies: bigger swings",
+     "family": ('Equity - Mid Cap',), "class": "equity_fund", "category": "Equity - Mid Cap"},
+    {"key": "small", "label": "Small cap", "about": "Small companies: the biggest swings",
+     "family": ('Equity - Small Cap',), "class": "equity_fund", "category": "Equity - Small Cap"},
+    {"key": "debt", "label": "Debt", "about": "Short duration debt funds: steadier, usually lower returns",
+     "family": ('Debt - ',), "class": "debt_fund", "category": "Debt - Short Duration",
      "max_day_move": 1.0},  # a bigger one-day move in such a fund usually means a bond default or a recovery
-    {"key": "gold", "label": "Gold", "class": "metal_fund", "category": "Gold - Gold funds of funds"},
+    {"key": "gold", "label": "Gold", "about": "Gold funds of funds",
+     "family": ('Gold - ',), "class": "metal_fund", "category": "Gold - Gold funds of funds"},
 )
 
 
@@ -88,6 +95,17 @@ def in_slot(slot: dict, category: str, name: str) -> bool:
     if "include" in slot and not re.search(slot["include"], low):
         return False
     return not ("exclude" in slot and re.search(slot["exclude"], low))
+
+
+def in_family(slot: dict, category: str, name: str) -> bool:
+    """Wider than the plan's own rule, for browsing: "Large cap" also finds active large cap funds."""
+    return in_slot(slot, category, name) or category.startswith(slot["family"])
+
+
+def known_parts(keys) -> list:
+    """The given part keys that exist, in the plan's order."""
+    wanted = set(keys or ())
+    return [s["key"] for s in SLOTS if s["key"] in wanted]
 
 
 def slot_of(category: str, name: str):
