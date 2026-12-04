@@ -56,12 +56,12 @@ function chart(option, size) {
     if (!el.isConnected || !el.clientWidth) return;
     if (entry.instance) { entry.instance.resize(); return; }
     entry.instance = echarts.init(el, null, { renderer: "canvas" });
+    const tooltip = { trigger: "axis", backgroundColor: "#232a2c", borderColor: "#3a4446", textStyle: { color: "#eceeee" }, confine: true };
+    const legend = { textStyle: { color: "#9faca8" } };
     entry.instance.setOption(Object.assign({
       backgroundColor: "transparent", color: ["#2fd39a", "#6aa8ff", "#b9a3ff", "#f5b84b", "#ffa47f"],
       textStyle: { color: "#9faca8" }, grid: { left: 8, right: 12, top: 36, bottom: 8, containLabel: true },
-      tooltip: { trigger: "axis", backgroundColor: "#232a2c", borderColor: "#3a4446", textStyle: { color: "#eceeee" } },
-      legend: { textStyle: { color: "#9faca8" } },
-    }, option));
+    }, option, { tooltip: Object.assign(tooltip, option.tooltip), legend: Object.assign(legend, option.legend) }));
   });
   charts.set(el, entry);
   entry.observer.observe(el);

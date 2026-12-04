@@ -17,8 +17,9 @@ browser (static/, ECharts) <── JSON ── api.py (FastAPI, 127.0.0.1) <─�
 | Path | Role |
 |---|---|
 | `research_desk/calc.py` | Pure calculations, no I/O |
+| `research_desk/categories.py` | One name per AMFI category; the parts of the Where to invest page |
 | `research_desk/sources/` | One file per external source; parsers are pure |
-| `research_desk/services/` | sync, portfolio, screener, importer, backup, summarizer, seed |
+| `research_desk/services/` | sync, explore, guide, autopilot, portfolio, screener, importer, backup, summarizer, seed |
 | `research_desk/api.py` | HTTP API and request guard |
 | `research_desk/static/` | Plain HTML, CSS and JavaScript; no build step |
 | `research_desk/migrations/` | Numbered SQL files, applied in order |
@@ -34,13 +35,19 @@ browser (static/, ECharts) <── JSON ── api.py (FastAPI, 127.0.0.1) <─�
 | Snapshot backup, not two-way sync | No merge conflicts; one user, one machine |
 | Fundamentals by CSV | Automatic extraction from filings is not yet proven |
 
+## Automatic updates
+
+While the server runs, `services/autopilot.py` checks every 5 minutes and runs `sync.run_all` when no update has finished, 6 hours have passed (1 hour after a fund download failure), or a fund was just added. Completed runs are recorded as `auto_update` in `job_run`, so an interrupted one is redone. `auto.sh` keeps the server running through launchd. `start.sh` instead runs `serve --no-sync` and `worker` in two tmux windows: the worker writes `updater.json` every 2 seconds so the dashboard can show progress, and the dashboard asks for an update by creating `update.request`. Both files live in the data folder.
+
+Local `.db` copies drop `price_eod`, `scheme_nav` and job history to stay small.
+
 ## Database
 
 User records (backed up): `instrument, holding, sip, txn, corporate_action, fundamental, thesis, thesis_revision, trigger_rule, fund_reference, ai_summary, setting`.
 
-Market data (re-downloadable): `price_eod, mf_nav, index_eod, market_breadth, missing_day, job_run`.
+Market data (re-downloadable): `price_eod, mf_nav, index_eod, market_breadth, missing_day, job_run, scheme, scheme_nav`.
 
-To change the schema, add `002_name.sql`. Never edit an applied migration. If you add a user table, add it to `USER_TABLES` in `services/backup.py` after its parents.
+To change the schema, add the next numbered file (`003_name.sql`). Never edit an applied migration. If you add a user table, add it to `USER_TABLES` in `services/backup.py` after its parents.
 
 ## Security
 

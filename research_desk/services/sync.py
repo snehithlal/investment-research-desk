@@ -11,8 +11,12 @@ from typing import Callable, Dict, List, Optional
 
 from .. import config, db
 from ..sources import amfi, http, mfapi, nse
+from . import explore
 
 DEFAULT_DAYS = 800  # weekdays; about three years, enough for weekly RSI and a 36-month P/E median
+
+
+current: Dict[str, Optional[str]] = {"step": None}  # what a sync in this process is doing
 
 
 class AlreadyRunning(Exception):
@@ -52,13 +56,9 @@ def weekdays_back(end: date, count: int) -> List[date]:
 
 
 def _is_direct_growth(scheme: Dict, isin: Optional[str]) -> bool:
-    label = scheme["name"].lower()
-    if "direct" in label and "growth" in label:
-        return True
-    # AMFI leaves Plan and Option blank for some schemes. Trust an exact match on the only
-    # (growth or payout) ISIN, unless the name itself says it is another plan.
-    return (not scheme["plan"] and not scheme["option"] and scheme["isins"] == [isin]
-            and "regular" not in label and "idcw" not in label)
+    status = amfi.plan_status(scheme)
+    # AMFI leaves Plan and Option blank for some schemes. Trust those only on an exact ISIN match.
+    return status == "direct_growth" or (status == "unstated" and scheme["isins"] == [isin])
 
 
 def sync_nav_latest(fetch: Callable[[str], str] = http.get_text) -> str:
@@ -67,6 +67,7 @@ def sync_nav_latest(fetch: Callable[[str], str] = http.get_text) -> str:
     by_code = {s["scheme_code"]: s for s in schemes}
     updated, problems = 0, []
     with db.session() as conn:
+        explore.save_catalogue(conn, schemes)
         for fund in db.rows(conn, "SELECT * FROM instrument WHERE kind = 'mf'"):
             scheme = by_isin.get(fund["isin"]) or by_code.get(fund["scheme_code"])
             if not scheme:
@@ -204,14 +205,18 @@ def _run_step(name: str, step: Callable[[], str]) -> Dict:
 def run_all(days: int = DEFAULT_DAYS, log: Callable[[str], None] = lambda _: None) -> List[Dict]:
     with _lock():
         steps = [("fund_nav_latest", sync_nav_latest), ("fund_nav_history", sync_nav_history),
-                 ("index_closes", lambda: sync_indices(days)), ("stock_prices", lambda: sync_prices(days)),
+                 ("explorer_returns", explore.update_all), ("index_closes", lambda: sync_indices(days)), ("stock_prices", lambda: sync_prices(days)),
                  ("market_breadth", compute_breadth)]
         results = []
-        for name, step in steps:
-            log("running %s ..." % name)
-            result = _run_step(name, step)
-            log("  %s: %s" % (result["status"], result["message"]))
-            results.append(result)
+        try:
+            for name, step in steps:
+                current["step"] = name
+                log("running %s ..." % name)
+                result = _run_step(name, step)
+                log("  %s: %s" % (result["status"], result["message"]))
+                results.append(result)
+        finally:
+            current["step"] = None
         return results
 
 

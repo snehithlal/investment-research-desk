@@ -31,12 +31,27 @@ def local_copy(label: str = "auto") -> str:
     source, copy = db.connect(), sqlite3.connect(str(target))
     try:
         source.backup(copy)
+        _drop_market_data(copy)
     finally:
         copy.close()
         source.close()
     for old in sorted(config.backup_dir().glob("*.db"))[:-30]:
         old.unlink()
     return str(target)
+
+
+def _drop_market_data(copy: sqlite3.Connection) -> None:
+    """Large downloads are left out of local copies; the next update fetches them again."""
+    tables = {r[0] for r in copy.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    with copy:
+        for table in ("scheme_nav", "price_eod"):
+            if table in tables:
+                copy.execute("DELETE FROM %s" % table)
+        if "scheme" in tables:
+            copy.execute("UPDATE scheme SET history_fetched = NULL")
+        if "job_run" in tables:
+            copy.execute("DELETE FROM job_run")  # so a restored copy starts updating at once
+    copy.execute("VACUUM")
 
 
 def daily_copy() -> None:
@@ -73,7 +88,7 @@ def restore(data: dict) -> str:
                     conn.execute("INSERT INTO %s (%s) VALUES (%s)" % (table, ", ".join(row), ", ".join("?" * len(row))), tuple(row.values()))
     except sqlite3.Error as error:
         raise BackupError("Restore failed, nothing changed: %s" % error)
-    return "restored backup from %s. Run a sync to reload fund NAV history" % data.get("created_at")
+    return "restored backup from %s. Fund NAV history reloads with the next update" % data.get("created_at")
 
 
 def _key(passphrase: str, salt: bytes) -> bytes:

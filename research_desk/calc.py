@@ -172,6 +172,229 @@ def gap_split(current: Dict[str, float], targets: Dict[str, float], amount: floa
     return split
 
 
+# ---- Comparing funds ----------------------------------------------------
+
+def last_years(series: Series, years: float) -> List[Tuple[str, float]]:
+    """The tail of a series covering `years`, starting at the point on or just before that date."""
+    if not series:
+        return []
+    start = date.fromisoformat(series[-1][0]) - timedelta(days=round(years * 365.25))
+    index = bisect_right([d for d, _ in series], start.isoformat()) - 1
+    return list(series[max(index, 0):])
+
+
+def history_years(series: Series) -> float:
+    if len(series) < 2:
+        return 0.0
+    return (date.fromisoformat(series[-1][0]) - date.fromisoformat(series[0][0])).days / 365.25
+
+
+def volatility(values: Sequence[float]) -> Optional[float]:
+    """Annualised standard deviation of daily changes, 252 days a year."""
+    if len(values) < 60:
+        return None
+    changes = [b / a - 1 for a, b in zip(values, values[1:])]
+    mean = sum(changes) / len(changes)
+    return (sum((c - mean) ** 2 for c in changes) / (len(changes) - 1)) ** 0.5 * 252 ** 0.5 * 100
+
+
+def has_jump(values: Sequence[float], limit: float = 0.25) -> bool:
+    """A one-day move this large in a fund NAV usually means a data problem or a unit change."""
+    return any(abs(b / a - 1) > limit for a, b in zip(values, values[1:]))
+
+
+def fund_metrics(series: Series, window: int) -> dict:
+    """Figures over the same `window` of years for every fund, so they can be compared."""
+    long_enough = history_years(series) >= window - 0.03
+    part = last_years(series, window)
+    values = [v for _, v in part]
+    rolling = rolling_returns(part, 3) if long_enough else None
+    return {
+        "history_years": round(history_years(series), 1),
+        "y1": trailing_return(series, 1), "y3": trailing_return(series, 3), "y5": trailing_return(series, 5),
+        "window_return": trailing_return(series, window) if long_enough else None,
+        "rolling_median": rolling["median"] if rolling else None,
+        "rolling_worst": rolling["min"] if rolling else None,
+        "worst_fall": max_drawdown(values) if long_enough else None,
+        "volatility": volatility(values) if long_enough else None,
+        "jump": has_jump(values),
+    }
+
+
+# metric -> True when a higher value is better. Worst fall is negative, so higher is better.
+RANK_METRICS = {"rolling_median": True, "rolling_worst": True, "window_return": True, "worst_fall": True, "volatility": False}
+
+
+def rank_funds(rows: List[dict], weights: Dict[str, float]) -> List[dict]:
+    """Score 0 to 100: weighted share of the other funds each fund beats, metric by metric."""
+    used = {k: w for k, w in weights.items() if k in RANK_METRICS and w > 0}
+    total = sum(used.values())
+    if not total or len(rows) < 2:
+        return []
+    out = []
+    for row in rows:
+        parts = {}
+        for metric, higher in RANK_METRICS.items():
+            if metric not in used:
+                continue
+            mine = row[metric]
+            others = [r[metric] for r in rows if r is not row]
+            beaten = sum(1.0 if (mine > o if higher else mine < o) else 0.5 if mine == o else 0.0 for o in others)
+            parts[metric] = beaten / len(others) * 100
+        out.append({**row, "parts": parts, "score": sum(parts[k] * w for k, w in used.items()) / total})
+    out.sort(key=lambda r: (-r["score"], r["name"]))
+    for position, row in enumerate(out, 1):
+        row["rank"] = position
+    return out
+
+
+def _month_starts(first: date, last: date) -> List[date]:
+    day = first if first.day == 1 else date(first.year + first.month // 12, first.month % 12 + 1, 1)
+    out = []
+    while day < last:
+        out.append(day)
+        day = date(day.year + day.month // 12, day.month % 12 + 1, 1)
+    return out
+
+
+def sip_backtest(histories: Dict[str, Series], monthly: Dict[str, float], years: int) -> Optional[dict]:
+    """What a monthly SIP in these funds would have done over the years all of them share."""
+    wanted = {k: v for k, v in monthly.items() if v > 0}
+    if not wanted or any(len(histories.get(k) or []) < 2 for k in wanted):
+        return None
+    end = min(date.fromisoformat(histories[k][-1][0]) for k in wanted)
+    begin = max([date.fromisoformat(histories[k][0][0]) for k in wanted] + [_years_before(end, years)])
+    months = _month_starts(begin, end)
+    if len(months) < 12:
+        return None
+    days = {k: [d for d, _ in histories[k]] for k in wanted}
+    units = {k: 0.0 for k in wanted}
+    invested, flows, path = 0.0, [], []
+
+    def worth(on: date) -> float:
+        return sum(units[k] * histories[k][bisect_right(days[k], on.isoformat()) - 1][1] for k in wanted)
+
+    for month in months:
+        for k, amount in wanted.items():
+            index = bisect_right(days[k], (month - timedelta(days=1)).isoformat())  # first NAV on or after
+            units[k] += amount / histories[k][index][1]
+        put = sum(wanted.values())
+        invested += put
+        flows.append((month.isoformat(), -put))
+        path.append((month.isoformat(), invested, worth(month)))
+    value = worth(end)
+    path.append((end.isoformat(), invested, value))
+    flows.append((end.isoformat(), value))
+    return {"from": months[0].isoformat(), "to": end.isoformat(), "months": len(months),
+            "invested": invested, "value": value, "xirr": xirr(flows), "path": path}
+
+
+def blended_index(histories: Dict[str, Series], weights: Dict[str, float]) -> List[Tuple[str, float]]:
+    """Value of 100 held in these proportions (rebalanced daily) over their shared dates."""
+    wanted = {k: w for k, w in weights.items() if w > 0}
+    if not wanted:
+        return []
+    tables = {k: dict(histories.get(k) or []) for k in wanted}
+    shared = sorted(set.intersection(*(set(t) for t in tables.values())))
+    total = sum(wanted.values())
+    level, out = 100.0, []
+    for previous, day in zip([None] + shared, shared):
+        if previous:
+            level *= 1 + sum(w / total * (tables[k][day] / tables[k][previous] - 1) for k, w in wanted.items())
+        out.append((day, level))
+    return out
+
+
+# ---- What the past suggests ---------------------------------------------
+
+def month_ends(series: Series) -> List[Tuple[str, float]]:
+    """The last value of each calendar month."""
+    out: Dict[str, Tuple[str, float]] = {}
+    for day, value in series:
+        out[day[:7]] = (day, value)
+    return [out[k] for k in sorted(out)]
+
+
+def rolling_series(series: Series, years: int) -> List[Tuple[str, float]]:
+    """Annualised return of the `years` ending at each month end."""
+    days = [d for d, _ in series]
+    values = [v for _, v in series]
+    out = []
+    for day, value in month_ends(series):
+        start = _value_on_or_before(days, values, _years_before(date.fromisoformat(day), years))
+        result = cagr(start, value, years)
+        if result is not None:
+            out.append((day, result))
+    return out
+
+
+def calendar_returns(series: Series) -> List[dict]:
+    """Return of each calendar year; the latest year is only up to the last value."""
+    last_of: Dict[str, float] = {}
+    for day, value in series:
+        last_of[day[:4]] = value
+    years = sorted(last_of)
+    out = [{"year": int(y), "return": (last_of[y] / last_of[p] - 1) * 100, "partial": False}
+           for p, y in zip(years, years[1:]) if int(y) - int(p) == 1]
+    if out and not series[-1][0].endswith("12-31"):
+        out[-1]["partial"] = True
+    return out
+
+
+def biggest_day_move(series: Series) -> float:
+    """Largest change in % between two values at most a week apart."""
+    moves = [abs(b / a - 1) * 100 for (d1, a), (d2, b) in zip(series, series[1:])
+             if a and (date.fromisoformat(d2) - date.fromisoformat(d1)).days <= 7]
+    return max(moves, default=0.0)
+
+
+def percentile(values: Sequence[float], share: float) -> float:
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * share
+    low = int(position)
+    high = min(low + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+
+MIN_WINDOWS = 24  # month-end starting points needed before a range is shown
+
+
+def past_range(series: Series, horizon: int) -> Optional[dict]:
+    """How stretches of about `horizon` years turned out in the past.
+
+    Uses the horizon itself (at most 7 years) if enough history exists, else 5 or 3 years.
+    A young fund gets no range: short stretches projected forward would mislead.
+    """
+    wanted = max(1, min(horizon, 7))
+    choices = [wanted] + [y for y in (5, 3) if y < wanted]
+    for years in choices:
+        found = rolling_series(series, years)
+        if len(found) >= MIN_WINDOWS:
+            values = [v for _, v in found]
+            return {"basis_years": years, "horizon": horizon, "windows": len(values),
+                    "from": series[0][0], "to": series[-1][0],
+                    "separate": round(history_years(series) / years, 1),
+                    "worst": min(values), "poor": percentile(values, 0.1), "typical": median(values),
+                    "good": percentile(values, 0.9), "best": max(values),
+                    "loss_share": sum(v < 0 for v in values) / len(values) * 100}
+    return None
+
+
+def outcome(found: dict, lump: float, monthly: float, years: int, reference: float = 7) -> dict:
+    """Money after each year if the investment earned the poor, typical or good past rate."""
+    steps = range(years + 1)
+    cases = [{"key": key, "label": label, "rate": rate,
+              "path": [future_value(lump, monthly, rate, y) for y in steps]}
+             for key, label, rate in (("poor", "Poor past stretch", found["poor"]),
+                                      ("typical", "Middle past stretch", found["typical"]),
+                                      ("good", "Good past stretch", found["good"]),
+                                      ("reference", "If it earns only %g%%" % reference, reference))]
+    for case in cases:
+        case["value"] = case["path"][-1]
+    return {"years": years, "put_in": lump + monthly * 12 * years,
+            "put_in_path": [lump + monthly * 12 * y for y in steps], "cases": cases}
+
+
 # ---- Fundamentals -------------------------------------------------------
 
 def _ratio(top: Optional[float], bottom: Optional[float], scale: float = 100) -> Optional[float]:

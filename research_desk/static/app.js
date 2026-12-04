@@ -2,14 +2,14 @@
 
 async function dashboard() {
   const d = await api("/api/overview");
-  const out = [h("h1", {}, "Market and portfolio")];
+  const out = [h("h1", {}, "Market and portfolio"), autoBox()];
   out.push(h("div", { class: "grid" },
     d.indices.length ? d.indices.map((i) => h("div", { class: "card" },
       h("div", { class: "muted" }, i.name),
       h("div", { class: "row" }, h("div", { class: "big" }, Math.round(i.latest.close).toLocaleString("en-IN")), h("div", { class: i.latest.change_pct < 0 ? "bad" : "good" }, pct(i.latest.change_pct, 2))),
       lineChart([{ name: i.name, data: i.history }], "short", { legend: { show: false }, grid: { left: 0, right: 0, top: 6, bottom: 0 }, xAxis: { type: "time", show: false }, yAxis: { type: "value", scale: true, show: false } }),
       h("div", { class: "muted small" }, "P/E " + num(i.latest.pe, 1) + (i.pe_average ? ", average " + num(i.pe_average, 1) + " over " + i.pe_days + " days" : "") + " · " + i.latest.date)))
-      : empty("No index data yet. Run a sync from Data and backup.")));
+      : empty("No index data yet. It arrives with the first automatic update.")));
   out.push(h("div", { class: "grid" },
     stat("Current value", rupee(d.value.amount), "Funds: " + d.value.funds.basis + ". Stocks: " + d.value.stocks.basis),
     stat("Invested in funds", rupee(d.fund_invested.amount), d.fund_invested.basis),
@@ -21,7 +21,7 @@ async function dashboard() {
       d.mix_missing ? h("div", { class: "note" }, d.mix_missing + " holdings have no individual value yet. Enter units or value on each fund, or import your Groww holdings, to see the full split.") : null),
     card("Monthly SIPs by fund", d.sips.length ? chart({ tooltip: { trigger: "item" }, xAxis: axis({ type: "value" }), yAxis: { type: "category", data: d.sips.map((s) => s.name).reverse() }, series: [{ type: "bar", data: d.sips.map((s) => s.monthly_amount).reverse() }], grid: { left: 8, right: 32, top: 16, bottom: 8, containLabel: true } }) : empty("No active SIPs."))));
   out.push(h("div", { class: "wide" },
-    card("Direct stock sectors", d.sectors.length ? chart({ tooltip: { trigger: "item", valueFormatter: (v) => pct(v) }, xAxis: axis({ type: "value", max: 100 }), yAxis: { type: "category", data: d.sectors.map((s) => s.name) }, series: [{ type: "bar", data: d.sectors.map((s) => +s.pct.toFixed(1)), markLine: { symbol: "none", data: [{ xAxis: d.limits.sector_pct }], lineStyle: { color: "#eceeee" } } }] }) : empty("Needs stock prices. Run a sync.")),
+    card("Direct stock sectors", d.sectors.length ? chart({ tooltip: { trigger: "item", valueFormatter: (v) => pct(v) }, xAxis: axis({ type: "value", max: 100 }), yAxis: { type: "category", data: d.sectors.map((s) => s.name) }, series: [{ type: "bar", data: d.sectors.map((s) => +s.pct.toFixed(1)), markLine: { symbol: "none", data: [{ xAxis: d.limits.sector_pct }], lineStyle: { color: "#eceeee" } } }] }) : empty("Needs stock prices. They arrive with the automatic update.")),
     card("Market breadth: NSE stocks above 200-DMA", d.breadth.length ? lineChart([{ name: "% above", data: d.breadth.map((b) => [b.date, +b.above_200dma_pct.toFixed(1)]), area: true }]) : empty("Needs 200 days of prices."))));
   out.push(h("div", { class: "wide" },
     card("Needs your attention", d.alerts.length ? d.alerts.map((a) => h("div", { class: "alert" }, h("strong", {}, a.type + ": "), a.text)) : empty("Nothing flagged.")),
@@ -61,7 +61,7 @@ function addForm(kind) {
     if (kind === "mf") Object.assign(body, { isin: key.value.trim().toUpperCase(), asset_class: klass.value });
     else Object.assign(body, { symbol: key.value.trim().toUpperCase(), sector: sector.value.trim() || null, is_financial: lender.value === "1" });
     await api("/api/instruments", { method: "POST", json: body });
-    toast("Added. Run a sync to load its data."); route();
+    toast("Added. Its data downloads by itself."); route();
   }) }, field("Name", name), field(kind === "mf" ? "ISIN (Direct Growth)" : "NSE symbol", key),
     kind === "mf" ? field("Class", klass) : [field("Sector", sector), field("Bank or lender?", lender)],
     h("button", { class: "primary", type: "submit" }, "Add"));
@@ -101,10 +101,11 @@ async function fundDetail(id) {
   const roll = (y) => (f.rolling[y] ? pct(f.rolling[y].median) : "—");
   const range = (y) => (f.rolling[y] ? "from " + pct(f.rolling[y].min) + " to " + pct(f.rolling[y].max) : "needs more history");
   return [h("h1", {}, f.name), h("div", { class: "muted" }, (f.category || "") + " · ISIN " + (f.isin || "—")),
-    h("div", { class: "grid" }, stat("Latest NAV", f.nav ? price(f.nav[1]) : "—", f.nav ? f.nav[0] : "run a sync"),
+    h("div", { class: "grid" }, stat("Latest NAV", f.nav ? price(f.nav[1]) : "—", f.nav ? f.nav[0] : "arrives with the next update"),
       stat("3-year rolling, median", roll("3"), range("3")), stat("5-year rolling, median", roll("5"), range("5")), stat("Worst fall", pct(f.max_drawdown), "peak to trough")),
-    card("NAV history", f.series.length > 1 ? lineChart([{ name: "NAV", data: f.series, area: true }], "tall", { dataZoom: [{ type: "inside" }, { type: "slider" }], grid: { left: 8, right: 12, top: 30, bottom: 48, containLabel: true } }) : empty("No history yet. Run a sync.")),
+    card("NAV history", f.series.length > 1 ? lineChart([{ name: "NAV", data: f.series, area: true }], "tall", { dataZoom: [{ type: "inside" }, { type: "slider" }], grid: { left: 8, right: 12, top: 30, bottom: 48, containLabel: true } }) : empty("No history yet. It arrives with the next update.")),
     card("Fall from previous peak, %", f.series.length > 1 ? lineChart([{ name: "Drawdown", data: fall, area: true }], "short", { color: ["#ffa47f"] }) : empty("No history yet.")),
+    f.scheme_code ? h("div", {}, h("a", { class: "button primary", href: "#/scheme/" + f.scheme_code }, "Expected range and detailed graphs")) : null,
     f.reference ? card("Reference figures, copied " + (f.reference.collected_on || "from public pages"), table(["Expense", "Size ₹ Cr", "Exit load", "NAV then"], [[pct(f.reference.expense, 2), f.reference.aum_cr.toLocaleString("en-IN"), f.reference.exit_load, price(f.reference.nav) + " on " + f.reference.nav_date]]),
       f.reference.note ? h("div", { class: "note" }, f.reference.note) : null,
       h("div", { class: "small" }, f.reference.sources.map((s) => h("div", {}, h("a", { href: s, target: "_blank", rel: "noopener" }, s))))) : null,
@@ -152,7 +153,7 @@ async function stockDetail(id) {
   return [h("div", { class: "row" }, h("h1", {}, s.name + " " + price(m.close)), growwButton(s)),
     h("div", { class: "muted" }, (s.symbol || "no NSE symbol yet") + " · " + (s.sector || "no sector") + (m.date ? " · close of " + m.date : "")),
     h("div", {}, checkChips(s.result)), s.result.note ? h("div", { class: "note" }, s.result.note) : null,
-    card("Price and 200-day average", s.prices.length ? lineChart(priceSeries, "tall", { dataZoom: [{ type: "inside" }] }) : empty("No prices yet. Run a sync.")),
+    card("Price and 200-day average", s.prices.length ? lineChart(priceSeries, "tall", { dataZoom: [{ type: "inside" }] }) : empty("No prices yet. They arrive with the next update.")),
     h("div", { class: "wide" },
       card("Weekly RSI (14)", s.rsi.length ? lineChart([{ name: "RSI", data: s.rsi, extra: { color: "#b9a3ff", markLine: { symbol: "none", data: [{ yAxis: 30 }, { yAxis: 70 }] } } }], "short") : empty("Needs about 100 weeks of prices.")),
       card("Delivery share, last 20 days", s.delivery.length ? chart({ xAxis: { type: "category", data: s.delivery.map((d) => d.date.slice(5)) }, yAxis: axis({ type: "value" }), series: [{ name: "Delivery %", type: "bar", data: s.delivery.map((d) => d.delivery_pct) }] }, "short") : empty("No data.")),
@@ -200,7 +201,8 @@ async function invest() {
     total.textContent = "New monthly total " + rupee(sum) + " (now " + rupee(fundList.reduce((a, f) => a + f.sip, 0)) + ")";
   };
   sipInputs.forEach((x) => x.input.addEventListener("input", refresh)); refresh();
-  return [h("h1", {}, "Where new money could go"), h("p", { class: "muted" }, "This shows arithmetic on your own targets and rules. It is not a recommendation, and it never suggests selling."),
+  return [h("h1", {}, "SIP table and stocks"), h("p", { class: "muted" }, "Arithmetic on your own targets and rules, for the funds you already track. It never suggests selling."),
+    h("div", { class: "note" }, "To scan all funds, use ", h("a", { href: "#/" }, "Where to invest"), "."),
     card(null, h("form", { class: "row", onsubmit: load }, field("Amount to invest ₹", amount), h("button", { class: "primary", type: "submit" }, "Split it"))), result,
     card("Plan your SIPs", table(["Fund", "Current SIP", "New SIP", "Change", "Action"], sipInputs.map((x) => [x.f.name, rupee(x.f.sip), x.input, x.change, x.action])), total,
       h("div", {}, h("button", { class: "primary", onclick: attempt(async () => { await api("/api/sips", { method: "PUT", json: { planned: Object.fromEntries(sipInputs.map((x) => [x.f.id, +x.input.value || 0])) } }); toast("Plan saved. It does not change anything on Groww."); }) }, "Save plan"))),
@@ -229,7 +231,7 @@ async function planner() {
       h("div", { class: "alert" }, "If markets fall " + d.shock_pct + "% just before you need the money, the middle case drops to " + short(d.cases[1].after_shock) + " against " + short(d.put_in) + " put in."));
     const share = (f) => (planTotal ? (amountOf(f) / planTotal) * (+monthly.value || 0) : 0);
     byFund.replaceChildren(h("h2", {}, "Fund by fund: new monthly money only"),
-      h("p", { class: "muted small" }, "Your monthly amount is divided in the proportions of " + (hasPlan ? "your saved SIP plan" : "your current SIPs") + " (edit them under Where to invest). Every fund uses the same assumed rate, so this shows where the money goes, not which fund will do better. The starting amount is not included."),
+      h("p", { class: "muted small" }, "Your monthly amount is divided in the proportions of " + (hasPlan ? "your saved SIP plan" : "your current SIPs") + " (edit them under SIP table). Every fund uses the same assumed rate, so this shows where the money goes, not which fund will do better. The starting amount is not included."),
       inPlan.length ? table(["Fund", "Monthly", "Put in"].concat(d.cases.map((c) => "At " + c.rate + "%"), ["Past 3Y", "Past 5Y", "Expense", "Exit load", ""]),
         inPlan.map((f) => {
           const m = share(f), ref = f.reference || {};
@@ -277,7 +279,8 @@ async function data() {
   const cloud = (path, confirmText) => attempt(async () => { if (confirmText && !confirm(confirmText)) return; const r = await api(path, { method: "POST", json: { passphrase: phrase.value } }); toast(r.message); });
   return [h("h1", {}, "Data and backup"),
     h("div", { class: "grid" }, stat("Latest stock prices", health.latest_price || "none"), stat("Latest fund NAV", health.latest_nav || "none"), stat("Price rows", health.counts.price_eod.toLocaleString("en-IN")), stat("Last cloud backup", health.last_cloud_backup ? health.last_cloud_backup.slice(0, 10) : "never")),
-    card("Sync", h("p", { class: "muted small" }, "The first sync downloads about three years of daily files and can take half an hour. Press Refresh to see progress."),
+    autoBox(),
+    card("Updates", h("p", { class: "muted small" }, "Data updates by itself every few hours while the app is running. Sync now is only for when you do not want to wait. The first update downloads a few years of history and can take an hour or more."),
       h("div", {}, h("button", { class: "primary", onclick: attempt(async () => { await api("/api/sync", { method: "POST" }); toast("Sync started"); }) }, "Sync now"), " ", h("button", { onclick: () => route() }, "Refresh")),
       health.runs.length ? table(["Job", "Finished", "Status", "Detail"], health.runs.map((r) => [r.job, (r.finished_at || "").slice(0, 16).replace("T", " "), h("span", { class: r.status === "ok" ? "good" : "bad" }, r.status), r.message || ""])) : empty("No sync has run yet.")),
     card("Backup", h("div", { class: "muted small" }, "Database: " + health.database),
@@ -296,16 +299,16 @@ async function data() {
         h("div", { class: "row" }, field("Near 200-DMA, ±%", near), field("Inflation, %", inflation), h("button", { class: "primary", type: "submit" }, "Save rules"))))];
 }
 
-const routes = { "": dashboard, funds, fund: fundDetail, stocks, stock: stockDetail, invest, planner, import: importer, data };
+const routes = { "": guidePage, dashboard, explore: explorer, scheme: schemeDetail, plan: buildPlan, funds, fund: fundDetail, stocks, stock: stockDetail, invest, planner, import: importer, data };
 let turn = 0;
 async function route() {
   const mine = ++turn;
   const [name, id] = location.hash.replace(/^#\//, "").split("/");
-  const section = { fund: "funds", stock: "stocks" }[name] || name || "";
+  const section = { fund: "funds", stock: "stocks", scheme: "explore" }[name] || name || "";
   document.querySelectorAll("nav a").forEach((a) => a.setAttribute("aria-current", a.getAttribute("href") === "#/" + section ? "page" : "false"));
   const view = document.getElementById("view");
   try {
-    const content = await (routes[name || ""] || dashboard)(Number(id) || id);
+    const content = await (routes[name || ""] || guidePage)(Number(id) || id);
     if (mine !== turn) return;
     view.replaceChildren(...content.filter(Boolean));
     disposeCharts();

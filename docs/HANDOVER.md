@@ -1,6 +1,6 @@
 # Handover
 
-Version 0.1.0, built 4 Dec 2026.
+4 Dec 2026: added automatic updates (`start.sh` / `stop.sh` with tmux, or `./auto.sh`), All funds, My plan, then the automatic Where to invest screen, a detailed page per fund, and merging of AMFI's duplicate category headings.
 
 ## Goal
 
@@ -8,19 +8,22 @@ A personal, zero-hosting research companion for 3 to 10+ year ideas in Indian st
 
 ## State
 
-Working and covered by automated tests (35, on Python 3.9 and 3.13): calculations, source parsers against fixtures, sync logic with a fake network, import, backup and restore, encryption, API and request guard. Screens were checked in a headless browser with made-up data, at desktop and phone widths.
+Working and covered by automated tests (99): calculations, source parsers against fixtures, sync logic with a fake network, import, backup and restore, encryption, API and request guard. Screens were checked in a headless browser with made-up data, at desktop and phone widths. Expected-range figures were recomputed separately with pandas on made-up data.
+
+Seen working on the owner's Mac on 4 Dec 2026 (version before Where to invest): AMFI, mfapi and NSE sync, prices and breadth, and the fund history download.
 
 ## Not verified yet — check these first
 
 | Item | How to check |
 |---|---|
-| Live sync from AMFI, mfapi and NSE | `./run.sh sync` and read each line |
 | NSE index file columns | Index cards appear on the dashboard |
+| Where to invest on real data | Check that each part lists the right funds, especially the Nifty 50 index and gold parts |
 | Fund ISINs resolve to Direct Growth | No `not found` or `maps to` message |
 | Groww export columns | Preview a real holdings file and order history; add aliases in `services/importer.py` |
 | Gemini and Claude calls | Summarise a short public document |
 | Supabase backup | Back up, then restore, on a real project |
-| macOS setup and launchd schedule | Run setup and the schedule script; read `~/.research-desk/sync.log` the next weekday |
+| `./auto.sh` on macOS (launchd) | Run it, log out and in, open the bookmark; read `~/.research-desk/app.log` |
+| First full download of all fund histories | Status line reaches all funds; note the time taken and database size |
 
 ## Known gaps against the requirements
 
@@ -31,6 +34,7 @@ Working and covered by automated tests (35, on Python 3.9 and 3.13): calculation
 | Automatic fundamentals | Manual CSV only |
 | BSE-only stocks | Not covered |
 | Fund overlap, benchmark comparison | Not built |
+| Expense ratio and size for explorer funds | Not available from AMFI's NAV file; check on Groww |
 
 ## Known limits
 

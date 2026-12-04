@@ -72,23 +72,6 @@ def coverage(held: List[dict], noted: dict) -> Dict[str, int]:
     return missing
 
 
-NOTED = {"mf": ("mf_count", "mf_value"), "stock": ("stock_count", "stock_value")}
-
-
-def coverage(held: List[dict], noted: dict) -> Dict[str, int]:
-    """How many holdings per kind still have no current value.
-
-    A noted total says how many holdings it covers, so entering one fund's units
-    must not make that one fund look like the whole portfolio.
-    """
-    missing = {}
-    for kind, (count_key, _) in NOTED.items():
-        group = [h for h in held if h["kind"] == kind]
-        valued = sum(1 for h in group if h["value"] is not None)
-        missing[kind] = max(len(group), noted.get(count_key) or 0) - valued
-    return missing
-
-
 def overview(conn) -> dict:
     held = holdings(conn)
     noted = db.get_setting(conn, "noted_totals") or {}

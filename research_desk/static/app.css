@@ -19,7 +19,7 @@ a{color:var(--green)}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
 th,td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--muted);font-weight:500}td .muted.small{white-space:nowrap}td .button{white-space:nowrap}td input{width:120px}th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:500}td .muted.small{white-space:nowrap}td .button{white-space:nowrap}td input{width:120px}th:first-child,td:first-child,.named th:nth-child(2),.named td:nth-child(2){text-align:left}
 .empty{color:var(--muted);padding:24px;text-align:center;border:1px dashed var(--line);border-radius:8px}
 .alert{padding:10px 12px;border-radius:8px;background:#33211a}
 .note{padding:10px 12px;border-radius:8px;background:#182a3f}
@@ -33,6 +33,10 @@ label,input,select{max-width:100%}input.long{width:420px}
 button,.button{min-height:42px;padding:9px 16px;border-radius:8px;border:1px solid #3a4446;background:transparent;color:var(--text);font:600 14px inherit;cursor:pointer;text-decoration:none;display:inline-block}
 button.primary,.button.primary{background:var(--green);border-color:var(--green);color:#08130f}
 button[aria-pressed=true]{background:var(--green);color:#08130f;border-color:var(--green)}
+.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+input.tiny{width:110px}.numbered{display:flex;gap:8px}input[type=checkbox]{min-height:0;width:18px;height:18px}
+label.check{flex-direction:row;align-items:center;gap:8px;min-height:42px}
+ul{margin:0;padding-left:18px}summary{cursor:pointer;font-weight:600}details.card>*+*{margin-top:12px}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 #toast{position:fixed;right:16px;bottom:16px;max-width:420px}
 #toast div{background:var(--raise);border:1px solid #3a4446;padding:12px 14px;border-radius:8px;margin-top:8px}

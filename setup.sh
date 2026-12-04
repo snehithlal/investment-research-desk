@@ -11,5 +11,4 @@ PY="${PYTHON:-python3}"
 chmod 600 .env
 .venv/bin/python -m research_desk seed
 echo
-echo "Setup done. Next:  ./run.sh sync   (first download, roughly half an hour)"
-echo "Then:              ./run.sh        (opens the dashboard)"
+echo "Setup done. Next:  bash start.sh   (dashboard and automatic updates; bash stop.sh to stop)"

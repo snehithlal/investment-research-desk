@@ -11,21 +11,34 @@ A private, local dashboard for long-term research on Indian stocks (NSE) and mut
 
 ```bash
 cd ~/Workspace/Works/research-desk
-./setup.sh          # virtual environment, packages, database, your portfolio
-./run.sh sync       # first download: roughly half an hour, safe to stop and rerun
-./run.sh            # opens the dashboard
+bash start.sh      # start
+bash stop.sh       # stop, whenever you like
 ```
 
-Needs Python 3.9 or newer. Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
+`start.sh` opens a tmux session called `research-desk` and your browser at `http://127.0.0.1:8765`.
+
+| tmux window | Runs |
+|---|---|
+| 0 `dashboard` | the web app |
+| 1 `updates` | the job that downloads the fund list, returns, NAVs, index and stock files by itself, with a log |
+
+`Ctrl+b` then `0` or `1` switches window; `Ctrl+b` then `d` leaves both running. Run `bash start.sh` again to come back. After a restart of the Mac, run it again.
+
+Needs tmux (`brew install tmux`) and Python 3.9 or newer. The first download can take an hour or more. Your own Groww holdings are not fetched automatically; use the Import screen.
+
+Prefer it to start by itself at login, without tmux? Use `./auto.sh` instead (`./auto.sh off` to remove). Use one or the other. Details: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## What is in the dashboard
 
 | Screen | What you get |
 |---|---|
+| Where to invest (first screen) | Scans the funds by itself, splits your monthly amount by your own rules, shows your running SIPs beside them, an expected range with graphs, and a search for any fund |
 | Dashboard | Nifty 50, Midcap 150, Smallcap 250 and Nifty 500 with P/E, portfolio value, XIRR, asset mix, sectors, market breadth, alerts, buy zone |
+| All funds | Every open-ended Direct Growth fund: search, rank a category by weights you set, and a detailed page per fund (expected range from past stretches, past SIP, yearly and rolling returns, against its group) |
+| My plan | Choose funds and monthly amounts: past SIP result, assumed-rate scenarios, plan checks, save to your funds |
 | Your funds | NAV, 1/3/5-year returns, rolling returns, worst fall, expense ratio, size, exit load, Groww link |
 | Stocks and screener | Your quality rules, badges, price with 200-day average, weekly RSI, delivery %, fundamentals, thesis, exit triggers, AI summaries |
-| Where to invest | Splits a new amount toward your target mix, SIP plan table (current, new, change, action), stocks passing your rules |
+| SIP table | Splits a new amount toward your target mix, SIP plan table (current, new, change, action), stocks passing your rules |
 | Returns planner | Weak, middle and strong scenarios, inflation, a 30% fall, and a fund-by-fund breakdown |
 | Import | Groww holdings and order history (CSV or XLSX) with preview |
 | Data and backup | Sync status, file export and restore, Supabase backup, your rules |
@@ -34,13 +47,15 @@ Needs Python 3.9 or newer. Details and troubleshooting: [docs/INSTALL.md](docs/I
 
 | Command | Does |
 |---|---|
-| `./run.sh` | Start the dashboard (catches up on data if behind) |
+| `bash start.sh` / `bash stop.sh` | Start or stop the tmux session (dashboard and update job) |
+| `./auto.sh` | Instead of tmux: start at login and stay running |
+| `./auto.sh off` | Turn that off |
+| `./run.sh` | Run the dashboard in this window only; opens it if already running |
 | `./run.sh sync` | Download end-of-day data. `--days 1300` loads about five years |
 | `./run.sh seed` | Load `local/my_portfolio.json` |
 | `./run.sh backup` | Copy the database to `~/.research-desk/backups/` |
 | `./run.sh export FILE` / `restore FILE` | Your records as JSON |
 | `./run.sh cloud-backup` / `cloud-restore` | Encrypted Supabase snapshot |
-| `./scripts/install_schedule.sh` | Sync automatically at 18:00 on weekdays |
 
 ## Where things live
 

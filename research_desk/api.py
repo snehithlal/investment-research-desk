@@ -13,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import calc, config, db
-from .services import backup, importer, portfolio, screener, summarizer, sync
+from .sources import http
+from .services import autopilot, backup, explore, guide, importer, portfolio, screener, summarizer, sync
 from .services.seed import upsert_instrument
 
 STATIC = Path(__file__).parent / "static"
@@ -88,7 +89,11 @@ def get_funds():
 @app.get("/api/funds/{ident}")
 def get_fund(ident: int):
     with db.session() as conn:
-        return fund_summary(conn, instrument_or_404(conn, ident))
+        out = fund_summary(conn, instrument_or_404(conn, ident))
+        if not out.get("scheme_code") and out.get("isin"):
+            found = conn.execute("SELECT code FROM scheme WHERE isin = ?", (out["isin"],)).fetchone()
+            out["scheme_code"] = found["code"] if found else None
+        return out
 
 
 class NewInstrument(BaseModel):
@@ -114,7 +119,9 @@ def add_instrument(item: NewInstrument):
         raise ValueError("A fund needs the ISIN of its Direct Growth plan")
     data["asset_class"] = data["asset_class"] or "equity_fund"
     with db.session() as conn:
-        return {"id": upsert_instrument(conn, data)}
+        ident = upsert_instrument(conn, data)
+    autopilot.poke()
+    return {"id": ident}
 
 
 class GrowwLink(BaseModel):
@@ -141,6 +148,7 @@ def save_symbol(ident: int, body: Symbol):
         if conn.execute("SELECT 1 FROM instrument WHERE symbol = ? AND id != ?", (body.symbol.upper(), ident)).fetchone():
             raise ValueError("Another stock already uses that symbol")
         conn.execute("UPDATE instrument SET symbol = ? WHERE id = ?", (body.symbol.upper(), ident))
+    autopilot.poke()
     return {"ok": True}
 
 
@@ -403,7 +411,9 @@ async def restore_backup(file: UploadFile = File(...)):
         data = json.loads(await read_upload(file))
     except ValueError:
         raise ValueError("Not a valid backup file")
-    return {"message": backup.restore(data)}
+    message = backup.restore(data)
+    autopilot.poke()
+    return {"message": message}
 
 
 class Passphrase(BaseModel):
@@ -433,6 +443,166 @@ def summarise(ident: int, document: Document):
         conn.execute("INSERT INTO ai_summary (instrument_id, created_at, provider, model, result) VALUES (?, ?, ?, ?, ?)",
                      (ident, config.now_ist().isoformat(timespec="seconds"), done["provider"], done["model"], json.dumps(done["result"])))
     return done
+
+
+class PlanItem(BaseModel):
+    code: str = Field(pattern=r"^\d{1,10}$")
+    monthly: float = Field(0, ge=0, le=1e9)
+
+
+class Basket(BaseModel):
+    items: List[PlanItem] = Field(max_length=explore.MAX_BASKET)
+
+
+class Plan(Basket):
+    horizon: int = Field(10, ge=1, le=40)
+    start: float = Field(0, ge=0, le=1e11)
+    low: float = Field(7, ge=-50, le=40)
+    mid: float = Field(10, ge=-50, le=40)
+    high: float = Field(13, ge=-50, le=40)
+
+
+class Load(BaseModel):
+    category: str = Field("", max_length=120)
+    query: str = Field("", max_length=80)
+    unstated: bool = False
+    codes: List[str] = Field(default_factory=list, max_length=explore.MAX_BASKET)
+
+
+@app.get("/api/explore/categories")
+def explore_categories():
+    with db.session() as conn:
+        return explore.categories(conn)
+
+
+@app.post("/api/explore/refresh")
+def explore_refresh():
+    try:
+        return {"message": explore.refresh_catalogue()}
+    except (http.FetchError, http.NotFound) as error:
+        raise ValueError("Could not download the AMFI fund list: %s" % error)
+
+
+@app.get("/api/explore/search")
+def explore_search(q: str = "", category: str = ""):
+    with db.session() as conn:
+        return explore.search(conn, q[:80], category[:120])
+
+
+@app.post("/api/explore/load")
+def explore_load(body: Load):
+    codes = body.codes
+    if not codes:
+        if not body.category:
+            raise ValueError("Choose a category")
+        with db.session() as conn:
+            codes = explore.category_codes(conn, body.category, body.query, body.unstated)
+    return explore.start_download(codes)
+
+
+@app.get("/api/explore/status")
+def explore_status():
+    return explore.status()
+
+
+class Ranking(BaseModel):
+    category: str = Field(min_length=1, max_length=120)
+    window: int = 5
+    query: str = Field("", max_length=80)
+    unstated: bool = False
+    weights: Dict[str, float]
+
+
+@app.post("/api/explore/rank")
+def explore_rank(body: Ranking):
+    if set(body.weights) != set(explore.DEFAULT_WEIGHTS):
+        raise ValueError("Unexpected weight names")
+    if not all(0 <= w <= 100 for w in body.weights.values()) or not any(body.weights.values()):
+        raise ValueError("Weights must be between 0 and 100, with at least one above zero")
+    with db.session() as conn:
+        result = explore.rank(conn, body.category, body.window, body.weights, body.query, body.unstated)
+        db.set_setting(conn, "rank_weights", body.weights)
+    return result
+
+
+@app.get("/api/explore/fund/{code}")
+def explore_fund(code: str):
+    with db.session() as conn:
+        return explore.detail(conn, code)
+
+
+@app.get("/api/explore/basket")
+def explore_basket():
+    with db.session() as conn:
+        return explore.basket(conn)
+
+
+@app.put("/api/explore/basket")
+def explore_save_basket(body: Basket):
+    with db.session() as conn:
+        explore.save_basket(conn, [i.model_dump() for i in body.items])
+    return {"ok": True}
+
+
+@app.post("/api/explore/plan")
+def explore_plan(plan: Plan):
+    with db.session() as conn:
+        return explore.evaluate_plan(conn, [i.model_dump() for i in plan.items], plan.horizon, plan.start,
+                                     (plan.low, plan.mid, plan.high))
+
+
+@app.post("/api/explore/track")
+def explore_track(body: Basket):
+    backup.local_copy("before-plan")
+    with db.session() as conn:
+        return explore.track(conn, [i.model_dump() for i in body.items])
+
+
+@app.get("/api/guide")
+def get_guide(monthly: Optional[float] = None, years: int = 10, keep: bool = True):
+    if not (1 <= years <= 40 and (monthly is None or 0 <= monthly <= 1e9)):
+        raise ValueError("Values are out of range")
+    with db.session() as conn:
+        return guide.build(conn, monthly, years, keep)
+
+
+@app.post("/api/guide/load")
+def load_guide():
+    """Fetch whatever the page is still waiting for."""
+    with db.session() as conn:
+        codes = guide.waiting_codes(conn)
+    return explore.start_download(codes)
+
+
+class Split(BaseModel):
+    nifty: float = Field(ge=0, le=100)
+    flexi: float = Field(ge=0, le=100)
+    mid: float = Field(ge=0, le=100)
+    small: float = Field(ge=0, le=100)
+
+
+@app.put("/api/guide/split")
+def save_split(split: Split):
+    data = split.model_dump()
+    if abs(sum(data.values()) - 100) > 0.01:
+        raise ValueError("The equity split must add up to 100")
+    with db.session() as conn:
+        db.set_setting(conn, "guide_split", data)
+    return {"ok": True}
+
+
+@app.get("/api/explore/fund/{code}/outlook")
+def get_outlook(code: str, lump: float = 0, monthly: float = 5000, years: int = 5):
+    if not (0 <= lump <= 1e11 and 0 <= monthly <= 1e9 and 1 <= years <= 40):
+        raise ValueError("Values are out of range")
+    with db.session() as conn:
+        return guide.fund_outlook(conn, code, lump, monthly, years)
+
+
+@app.get("/api/auto/status")
+def auto_status():
+    with db.session() as conn:
+        return autopilot.status(conn)
 
 
 @app.get("/")
